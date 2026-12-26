@@ -1,4 +1,4 @@
-// Pure Just One rules and text helpers. No browser access, so the same code
+// Pure Two Tips rules and text helpers. No browser access, so the same code
 // runs on the host screen and in tests.
 
 export const MAX_PLAYERS = 10
@@ -30,7 +30,7 @@ export function dealDeck(cards, rng = Math.random) {
 }
 
 /**
- * Official Just One score table.
+ * Two Tips score table.
  * 13 Perfect score! · 12 Incredible! · 11 Awesome! · 9-10 Wow, not bad at all!
  * 7-8 You're in the average. · 4-6 That's a good start. · 0-3 Try again.
  */
@@ -45,9 +45,9 @@ export function scoreFor(successCount) {
   return { score: n, title: 'Try again, and again, and again.', message: 'Every party starts somewhere.' }
 }
 
-/** How many clues each writer gives: 2 with exactly three players, otherwise 1. */
+/** Every clue writer gives two clues, regardless of how many people are playing. */
 export function cluesPerWriter(participantCount) {
-  return Number(participantCount) === 3 ? 2 : 1
+  return 2
 }
 
 /* ---------------------------- clue text ---------------------------- */

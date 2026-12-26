@@ -1,4 +1,4 @@
-// Just One · phone party app
+// Two Tips · phone party app
 // The host screen (laptop/TV) owns the game state, has admin controls, and plays too.
 // Each phone is a player's private easel. Transport follows the phone-join tech notes.
 
@@ -9,7 +9,7 @@ import {
   MAX_CLUE_LENGTH, MAX_GUESS_LENGTH, MAX_NAME_LENGTH,
   dealDeck, scoreFor, cluesPerWriter, validateClueInput, validateGuess,
   compareClues, toggleClueCancelled, survivingClues, clueKey
-} from './rules.js?v=1'
+} from './rules.js?v=2'
 import { genCode, genId, openRoom, roomUrl, parseJoinPayload, clampBroker } from './net.js?v=1'
 
 const app = document.getElementById('app')
@@ -223,20 +223,20 @@ function renderHome() {
       <div class="home-grid">
         <section class="home-hero">
           <div class="logo-cards" aria-hidden="true">
-            <span class="logo-card one">J</span>
-            <span class="logo-card two">U</span>
-            <span class="logo-card three">S</span>
+            <span class="logo-card one">T</span>
+            <span class="logo-card two">W</span>
+            <span class="logo-card three">O</span>
             <span class="logo-card four">T</span>
-            <span class="logo-card five">O</span>
-            <span class="logo-card six">N</span>
-            <span class="logo-card seven">E</span>
+            <span class="logo-card five">I</span>
+            <span class="logo-card six">P</span>
+            <span class="logo-card seven">S</span>
           </div>
           <div class="eyebrow">Cooperative party game · 3 to 10 players</div>
-          <h1>Just One</h1>
-          <p class="lede">One word each. No repeats. One guess. Team up to guess the mystery word before your clues cancel each other out.</p>
+          <h1>Two Tips</h1>
+          <p class="lede">Two secret clues each. No repeats. One guess. Team up to guess the mystery word before your clues cancel each other out.</p>
           <div class="steps">
             <div><b>1</b><span>One player picks a secret word number</span></div>
-            <div><b>2</b><span>Everyone else writes a secret one-word clue</span></div>
+            <div><b>2</b><span>Everyone else writes two secret one-word clues</span></div>
             <div><b>3</b><span>Matching clues cancel out</span></div>
             <div><b>4</b><span>The guesser gets one shot at the word</span></div>
           </div>
@@ -523,7 +523,7 @@ function createInitialState(code, hostId, hostName) {
     number: null,
     isFinalTurn: false,
     participants: [],
-    slotsPerWriter: 1,
+    slotsPerWriter: 2,
     activeId: null,
     clues: [],
     clueSeq: 0,
@@ -574,7 +574,7 @@ function ownCluesFor(s, playerId) {
 
 function writerLocked(s, playerId) {
   const own = ownCluesFor(s, playerId)
-  const slots = s.slotsPerWriter || 1
+  const slots = s.slotsPerWriter || 2
   const filled = new Set(own.map(c => c.slot))
   return filled.size >= slots
 }
@@ -678,7 +678,7 @@ function snapshotFor(viewerId) {
       isActive: viewerIsActive,
       isWriter: viewerIsWriter,
       isParticipant: viewerIsParticipant,
-      slots: s.slotsPerWriter || 1,
+      slots: s.slotsPerWriter || 2,
       submitted: viewerIsWriter && writerLocked(s, viewerId),
       myClues: viewerIsWriter ? ownCluesFor(s, viewerId).map(c => ({ slot: c.slot, text: c.text })) : [],
       canRechoose: phase === 'clue' && viewerIsWriter,
@@ -707,8 +707,7 @@ function snapshotFor(viewerId) {
     activeId: s.activeId,
     activeName: s.activeId ? authorName(s, s.activeId) : null,
     activeConnected: s.activeId ? !!s.players[s.activeId]?.connected : false,
-    isThreePlayer: s.slotsPerWriter === 2,
-    slotsPerWriter: s.slotsPerWriter || 1,
+    slotsPerWriter: s.slotsPerWriter || 2,
     writersTotal: writers.length,
     writers: writers.map(id => ({ id, name: authorName(s, id), locked: writerLocked(s, id) })),
     lockedIds: writers.filter(id => writerLocked(s, id)),
@@ -811,7 +810,7 @@ function startGame() {
   s.order = connected.slice()
   s.activeId = null
   s.participants = []
-  s.slotsPerWriter = 1
+  s.slotsPerWriter = 2
   s.card = null
   s.number = null
   s.clues = []
@@ -890,7 +889,7 @@ function playAgain() {
   s.number = null
   s.isFinalTurn = false
   s.participants = []
-  s.slotsPerWriter = 1
+  s.slotsPerWriter = 2
   s.activeId = null
   s.clues = []
   s.guess = null
@@ -1167,7 +1166,7 @@ function hostSubmitClues(playerId, rawClues) {
   if (playerId === s.activeId) return { ok: false, error: "The guesser doesn't write a clue." }
   if (!(s.participants || []).includes(playerId)) return { ok: false, error: "You're not clue-writing this turn." }
   const word = currentWord(s)
-  const expected = s.slotsPerWriter || 1
+  const expected = s.slotsPerWriter || 2
   if (!Array.isArray(rawClues) || rawClues.length !== expected) {
     return { ok: false, error: 'Clue could not be sent. Try again.' }
   }
@@ -1689,7 +1688,7 @@ function leaveRoom() {
 /* ------------------------------------------------------------------ */
 
 function brandMini() {
-  return `<div class="brand-mini"><span class="brand-cards" aria-hidden="true"><i></i><i></i></span><span>Just One</span></div>`
+  return `<div class="brand-mini"><span class="brand-cards" aria-hidden="true"><i></i><i></i></span><span>Two Tips</span></div>`
 }
 
 function topbar(snap) {
@@ -1906,13 +1905,13 @@ function renderHostLobby(snap) {
             <button class="btn primary big" data-action="start-game" ${canStart ? '' : 'disabled'}>${startLabel}</button>
             <p class="hint">${needMore > 0
               ? 'The host plays too, with admin controls on this screen. Phones join as the other players; 3 to 10 players total.'
-              : 'You play on this screen with admin controls. 13 cards, one guess per turn, cooperative score. With exactly 3 players everyone writes two clues.'}</p>
+              : 'You play on this screen with admin controls. 13 cards, one guess per turn, cooperative score. Every clue writer gives two clues every turn.'}</p>
           </section>
           <section class="panel how-panel">
             <div class="eyebrow">How a turn works</div>
             <ol class="how-list">
               <li><b>The guesser picks a number</b><span>1 to 5. They never see the words on the card.</span></li>
-              <li><b>Everyone else writes one word</b><span>Secretly, on their own screen, about the chosen word.</span></li>
+              <li><b>Everyone else writes two words</b><span>Two secret one-word clues on their own screen, about the chosen word.</span></li>
               <li><b>Repeats cancel out</b><span>Identical clues and clues too close to the word are cancelled.</span></li>
               <li><b>One guess</b><span>Right: keep the card. Wrong: lose the card and the next one too.</span></li>
             </ol>
@@ -1979,11 +1978,11 @@ function renderHostGame(snap) {
   } else if (snap.phase === 'clue') {
     if (hostActive) {
       body = `
-        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `Eyes off the other phones, ${esc(hostName)}!`, `You're guessing word #${snap.number}. Everyone else is writing ${snap.slotsPerWriter > 1 ? 'two one-word clues' : 'a one-word clue'} on their screens.`)}
+        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `Eyes off the other phones, ${esc(hostName)}!`, `You're guessing word #${snap.number}. Everyone else is writing two one-word clues on their screens.`)}
         <section class="panel progress-panel host-wait-panel">
           <div class="progress-head">
             <h2>${snap.lockedCount} of ${snap.writersTotal} clue writers locked in</h2>
-            <span class="mini-note">${snap.isThreePlayer ? '3-player rule: two clues each' : 'One clue each'}</span>
+            <span class="mini-note">Two clues each</span>
           </div>
           ${writerChipsHtml(snap)}
           <p class="hint">No card words are shown on this screen while you're the guesser.</p>
@@ -2006,7 +2005,7 @@ function renderHostGame(snap) {
             <section class="panel progress-panel">
               <div class="progress-head">
                 <h2>${snap.lockedCount} of ${snap.writersTotal} locked in</h2>
-                <span class="mini-note">${snap.isThreePlayer ? '2 clues each' : 'One clue each'}</span>
+                <span class="mini-note">Two clues each</span>
               </div>
               ${writerChipsHtml(snap)}
               <p class="hint">${esc(activeName)} is guessing on their phone and can't see this screen. Clues stay secret until the compare step.</p>
@@ -2016,11 +2015,11 @@ function renderHostGame(snap) {
         </div>`
     } else {
       body = `
-        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `<span class="name-pill">${esc(activeName)}</span> is guessing word #${snap.number}`, `Everyone else is secretly writing ${snap.slotsPerWriter > 1 ? 'two one-word clues' : 'a one-word clue'}. Identical clues will cancel each other out.`)}
+        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `<span class="name-pill">${esc(activeName)}</span> is guessing word #${snap.number}`, 'Everyone else is secretly writing two one-word clues. Identical clues will cancel each other out.')}
         <section class="panel progress-panel">
           <div class="progress-head">
             <h2>${snap.lockedCount} of ${snap.writersTotal} locked in</h2>
-            <span class="mini-note">${snap.isThreePlayer ? '3-player rule: two clues each' : 'One clue each'}</span>
+            <span class="mini-note">Two clues each</span>
           </div>
           ${writerChipsHtml(snap)}
           ${!snap.activeConnected ? '<button class="btn ghost small" data-action="host-skip-turn">Skip turn (guesser offline)</button>' : ''}
@@ -2249,7 +2248,7 @@ function renderPlayerLobby(snap) {
           <div class="eyebrow">Your job as a clue writer</div>
           <ol class="how-list compact">
             <li><b>See the secret word</b><span>One of the 5 words on the card. The guesser never sees them.</span></li>
-            <li><b>Write one word</b><span>Just one. No spaces, no forms of the mystery word, no repeats of anyone else.</span></li>
+            <li><b>Write two words</b><span>Two separate one-word clues. No spaces, no forms of the mystery word, no repeats of anyone else.</span></li>
             <li><b>Watch the clues cancel</b><span>Same clue or same word family = both cancelled before the guess.</span></li>
           </ol>
         </section>
@@ -2287,7 +2286,7 @@ function clueWriterInnerHtml(snap, you) {
       <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. You can still edit until everyone is done.</p>
       ${reactionBarHtml('Send a reaction while you wait')}` : `
       ${clueFormHtml(snap, you)}
-      <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. ${you.slots > 1 ? 'With 3 players, each clue writer gives two clues.' : ''}</p>`}
+      <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. Every clue writer gives two clues.</p>`}
     <button class="btn link-btn" data-action="rechoose">We don't know this word — ask for another number</button>`
 }
 

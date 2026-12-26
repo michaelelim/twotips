@@ -1,10 +1,10 @@
-# Just One
+# Two Tips
 
 Live site: <https://michaelelim.github.io/justone/>  
 GitHub: <https://github.com/michaelelim/justone>  
 Home-page card: <https://michaelelim.github.io/>
 
-A phone party app based on the cooperative board game **Just One** (rules: <https://www.ultraboardgames.com/just-one/game-rules.php>).
+Two Tips is a renamed phone party adaptation of the cooperative board game **Just One** (rules: <https://www.ultraboardgames.com/just-one/game-rules.php>).
 
 The host plays on the main screen (laptop, TV or tablet) and also has admin controls. Everyone else joins on their own phone by scanning the QR code or typing a six-character room code. Each screen is a player's private easel, and the guesser never receives the card words until the reveal.
 
@@ -16,7 +16,7 @@ Built with the phone-join technique from `phone-join-tech-for-new-game.md`: a st
 - **Join** from a phone with the QR code or room code and a display name. The host counts as one player, so you need **3 to 10 players total**: the host plus at least 2 phones. Admin controls (start, skip an offline player, move on, call a guess, play again) stay on the host screen.
 - **Host playing** — when the host is the guesser, the card words stay hidden on the big screen. When the host is a clue writer, the chosen mystery word and clue boxes appear on the host screen, and the clue writer on a phone still writes on their own phone.
 - **Pick a number** — the guesser picks 1 to 5 without seeing the card. That number selects the secret word the others must clue; clue writers only see that chosen word, not the other four card words.
-- **Write a clue** — every other player secretly writes a single word for the chosen word. With exactly **3 players**, each clue writer gives **2 clues** (the official 3-player variant). With 4 or more, each gives 1.
+- **Write two clues** — every other player secretly writes **two one-word clues** for the chosen word, regardless of player count. With exactly 3 players the official game already uses this two-clue rule; here it applies to every table size.
 - **Clue rules** — one word only; digits, acronyms, onomatopoeia and symbols count as words. The mystery word, close variants of it, and words from the same family are rejected. Identical clues and same-family clues cancel each other out.
 - **Emoji reactions** — waiting screens (when a player is choosing, when the guesser waits for clues, when clue writers are locked in, and while waiting for a guess) include the 20 emoji reaction buttons from Acrobattle. Tapping one pops a floating emoji with the sender's name on every screen live; reactions are rate-limited to just over half a second apart.
 - **Compare clues** — the guesser closes their eyes. Every submitted clue appears on the other phones and the host screen; identical clues and simple word-family matches (plurals, -ing/-ed forms) are cancelled automatically. The table can tap any clue to cancel or restore it for judgment calls like Prince/Princess. Players can also tap the heart button on a clue to like it: liked clues are highlighted in yellow and show a like count on every screen, including the guesser's, and tapping again removes the like. Clues keep their submitted order. If every clue is cancelled, the card is returned to the box with no guess.
