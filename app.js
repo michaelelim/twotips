@@ -235,7 +235,7 @@ function renderHome() {
           <h1>Two Tips</h1>
           <p class="lede">Two secret clues each. No repeats. One guess. Team up to guess the mystery word before your clues cancel each other out.</p>
           <div class="steps">
-            <div><b>1</b><span>One player picks a secret word number</span></div>
+            <div><b>1</b><span>One player gets a random mystery word</span></div>
             <div><b>2</b><span>Everyone else writes two secret one-word clues</span></div>
             <div><b>3</b><span>Matching clues cancel out</span></div>
             <div><b>4</b><span>The guesser gets one shot at the word</span></div>
@@ -681,7 +681,6 @@ function snapshotFor(viewerId) {
       slots: s.slotsPerWriter || 2,
       submitted: viewerIsWriter && writerLocked(s, viewerId),
       myClues: viewerIsWriter ? ownCluesFor(s, viewerId).map(c => ({ slot: c.slot, text: c.text })) : [],
-      canRechoose: phase === 'clue' && viewerIsWriter,
       canToggleClues: phase === 'compare' && !!viewerId && viewerId !== s.activeId && !!s.players[viewerId]?.connected
     }
   }
@@ -857,7 +856,10 @@ function beginTurn() {
   s.participants = rot.filter(id => s.players[id]?.connected)
   if (!s.participants.includes(nextId)) s.participants.unshift(nextId)
   s.slotsPerWriter = cluesPerWriter(s.participants.length)
-  s.phase = 'choose'
+  // No number picking: draw one of the five card words at random and start clue time right away.
+  s.number = 1 + Math.floor(Math.random() * (s.card.words.length || 5))
+  s.phase = 'clue'
+  s.phaseDeadline = Date.now() + CLUE_MS
   s.version += 1
   resetRoundUi()
   broadcast(true)
@@ -930,7 +932,7 @@ function closeCompare() {
 
 function finishTurn(outcome) {
   const s = session.state
-  if (!['choose', 'clue', 'compare', 'guess', 'reveal'].includes(s.phase)) return
+  if (!['clue', 'compare', 'guess', 'reveal'].includes(s.phase)) return
   const word = currentWord(s)
   const activeName = authorName(s, s.activeId)
   const guessText = (outcome === 'success' || outcome === 'wrong') && s.guess ? s.guess.text : null
@@ -1107,7 +1109,7 @@ function changeLastVerdict(newOutcome) {
 
 function hostSkipTurn() {
   const s = session.state
-  if (!['choose', 'clue', 'compare', 'guess'].includes(s.phase)) return
+  if (!['clue', 'compare', 'guess'].includes(s.phase)) return
   finishTurn('skip')
 }
 
@@ -1145,21 +1147,6 @@ function toggleClueLikeLocal(clueId) {
 /* shared turn actions (host plays locally, phones send intents)        */
 /* ------------------------------------------------------------------ */
 
-function hostChooseNumber(playerId, rawNumber) {
-  const s = session.state
-  if (s.phase !== 'choose' || playerId !== s.activeId) return
-  const n = Number(rawNumber)
-  if (!Number.isInteger(n) || n < 1 || n > 5) return
-  s.number = n
-  s.phase = 'clue'
-  s.phaseDeadline = Date.now() + CLUE_MS
-  s.clues = []
-  s.activeAwaySince = null
-  s.version += 1
-  resetRoundUi()
-  broadcast(true)
-}
-
 function hostSubmitClues(playerId, rawClues) {
   const s = session.state
   if (s.phase !== 'clue') return { ok: false, error: 'Clues are closed for this turn.' }
@@ -1189,23 +1176,6 @@ function hostSubmitClues(playerId, rawClues) {
   broadcast(true)
   if (allWritersLocked(s)) closeClue()
   return { ok: true }
-}
-
-function hostRechoose(playerId) {
-  const s = session.state
-  if (s.phase !== 'clue') return
-  if (playerId === s.activeId) return
-  if (!(s.participants || []).includes(playerId)) return
-  s.clues = []
-  s.phase = 'choose'
-  s.number = null
-  s.phaseDeadline = 0
-  s.version += 1
-  resetRoundUi()
-  const msg = "The others don't know that word. Pick another number."
-  if (s.activeId === session.selfId) toast(msg)
-  else if (s.activeId) session.net.sendEvent({ kind: 'notice', message: msg }, s.activeId)
-  broadcast(true)
 }
 
 function hostSubmitGuess(playerId, rawText) {
@@ -1272,7 +1242,7 @@ function hostTick() {
   }
 
   const activeRemoved = s.activeId && removedIds.includes(s.activeId)
-  if (activeRemoved && ['choose', 'clue', 'compare', 'guess'].includes(s.phase)) {
+  if (activeRemoved && ['clue', 'compare', 'guess'].includes(s.phase)) {
     finishTurn('skip')
   } else {
     if (changed && s.phase === 'clue' && allWritersLocked(s)) {
@@ -1286,7 +1256,7 @@ function hostTick() {
       s.version += 1
       broadcast(true)
     }
-    if (['choose', 'clue', 'compare', 'guess'].includes(s.phase) && s.activeId) {
+    if (['clue', 'compare', 'guess'].includes(s.phase) && s.activeId) {
       if (!s.players[s.activeId]?.connected) {
         if (!s.activeAwaySince) s.activeAwaySince = now
         else if (now - s.activeAwaySince > ACTIVE_AWAY_MS) {
@@ -1359,7 +1329,7 @@ function hostIntent(rawPeerId, msg) {
     delete s.players[peerId]
     s.order = s.order.filter(x => x !== peerId)
     const wasActive = s.activeId === peerId
-    if (wasActive && ['choose', 'clue', 'compare', 'guess'].includes(s.phase)) {
+    if (wasActive && ['clue', 'compare', 'guess'].includes(s.phase)) {
       finishTurn('skip')
       return
     }
@@ -1375,13 +1345,9 @@ function hostIntent(rawPeerId, msg) {
 
   player.lastSeen = Date.now()
 
-  if (msg.type === 'choose-number') {
-    hostChooseNumber(peerId, msg.number)
-  } else if (msg.type === 'clue') {
+  if (msg.type === 'clue') {
     const res = hostSubmitClues(peerId, msg.clues)
     if (!res.ok) net.sendEvent({ kind: 'notice', message: res.error }, peerId)
-  } else if (msg.type === 'rechoose') {
-    hostRechoose(peerId)
   } else if (msg.type === 'toggle-cancel') {
     if (s.phase !== 'compare' || peerId === s.activeId) return
     const clue = s.clues.find(c => c.id === msg.clueId)
@@ -1529,7 +1495,7 @@ function applySnapshot(snap) {
     // New turn or new phase: clear drafts for the phase we are entering.
     if (snap.phase === 'clue') { ui.clues = ['', '']; ui.editingClues = false }
     if (snap.phase === 'guess') { ui.guessDraft = '' }
-    if (snap.phase === 'choose' || snap.phase === 'lobby' || snap.phase === 'game_end') {
+    if (snap.phase === 'lobby' || snap.phase === 'game_end') {
       ui.clues = ['', '']; ui.guessDraft = ''; ui.editingClues = false
     }
   }
@@ -1575,14 +1541,6 @@ function resumePlayer() {
 /* ------------------------------------------------------------------ */
 /* player actions                                                      */
 /* ------------------------------------------------------------------ */
-
-function chooseNumber(n) {
-  const snap = session?.snap
-  if (!snap || snap.phase !== 'choose' || !snap.you?.isActive) return
-  const num = Number(n)
-  if (!Number.isInteger(num) || num < 1 || num > 5) return
-  session.net.sendIntent({ type: 'choose-number', number: num }, snap.hostId)
-}
 
 function submitCluesFromForm() {
   const snap = session?.snap
@@ -1910,8 +1868,8 @@ function renderHostLobby(snap) {
           <section class="panel how-panel">
             <div class="eyebrow">How a turn works</div>
             <ol class="how-list">
-              <li><b>The guesser picks a number</b><span>1 to 5. They never see the words on the card.</span></li>
-              <li><b>Everyone else writes two words</b><span>Two secret one-word clues on their own screen, about the chosen word.</span></li>
+              <li><b>The guesser gets a random word</b><span>Drawn from the card. They never see the other words.</span></li>
+              <li><b>Everyone else writes two words</b><span>Two secret one-word clues on their own screen, about the mystery word.</span></li>
               <li><b>Repeats cancel out</b><span>Identical clues and clues too close to the word are cancelled.</span></li>
               <li><b>One guess</b><span>Right: keep the card. Wrong: lose the card and the next one too.</span></li>
             </ol>
@@ -1947,38 +1905,10 @@ function renderHostGame(snap) {
   const hostName = snap.players.find(p => p.id === session.selfId)?.name || 'You'
   let body = ''
 
-  if (snap.phase === 'choose') {
+  if (snap.phase === 'clue') {
     if (hostActive) {
       body = `
-        <section class="host-phase-card choose-stage">
-          <div class="eyebrow">Round ${snap.round} · You're the guesser</div>
-          <h1><span class="name-pill">${esc(hostName)}</span> picks a number</h1>
-          <p class="lead">Pick 1 to 5. Your number chooses the secret word everyone else will clue — you won't see the words. Don't peek at the phones.</p>
-          ${cardBackHtml()}
-          <div class="number-grid host-number-grid">
-            ${[1, 2, 3, 4, 5].map(n => `<button class="number-btn" data-action="choose-number" data-value="${n}" aria-label="Choose word number ${n}"><span>${n}</span></button>`).join('')}
-          </div>
-          <p class="tiny">The card words stay hidden on this screen until the guess is in.</p>
-        </section>`
-    } else {
-      body = `
-        <section class="host-phase-card choose-stage">
-          <div class="eyebrow">Round ${snap.round} · Choose the word</div>
-          <h1><span class="name-pill">${esc(activeName)}</span> is choosing a number</h1>
-          <p class="lead">They can't see the card. The number picks which of the 5 words everyone else will clue.</p>
-          <div class="five-cards" aria-hidden="true">
-            ${[1, 2, 3, 4, 5].map(n => `<div class="mini-back"><span>${n}</span></div>`).join('')}
-          </div>
-          <p class="waiting-note"><span class="pulse-dot"></span>${esc(activeName)} is looking at their phone…</p>
-          <p class="tiny">The 5 words stay hidden on this screen so the guesser can't peek.</p>
-          ${!snap.activeConnected ? '<button class="btn ghost small" data-action="host-skip-turn">Skip turn (player offline)</button>' : ''}
-        </section>
-        ${reactionBarHtml('Send a reaction while you wait')}`
-    }
-  } else if (snap.phase === 'clue') {
-    if (hostActive) {
-      body = `
-        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `Eyes off the other phones, ${esc(hostName)}!`, `You're guessing word #${snap.number}. Everyone else is writing two one-word clues on their screens.`)}
+        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `Eyes off the other phones, ${esc(hostName)}!`, 'You have a random mystery word. Everyone else is writing two one-word clues on their screens.')}
         <section class="panel progress-panel host-wait-panel">
           <div class="progress-head">
             <h2>${snap.lockedCount} of ${snap.writersTotal} clue writers locked in</h2>
@@ -2015,7 +1945,7 @@ function renderHostGame(snap) {
         </div>`
     } else {
       body = `
-        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `<span class="name-pill">${esc(activeName)}</span> is guessing word #${snap.number}`, 'Everyone else is secretly writing two one-word clues. Identical clues will cancel each other out.')}
+        ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `<span class="name-pill">${esc(activeName)}</span> is guessing`, 'Everyone else is secretly writing two one-word clues about a random mystery word. Identical clues will cancel each other out.')}
         <section class="panel progress-panel">
           <div class="progress-head">
             <h2>${snap.lockedCount} of ${snap.writersTotal} locked in</h2>
@@ -2052,7 +1982,7 @@ function renderHostGame(snap) {
         <section class="turn-card guess-card host-guess-card">
           <div class="phase-head">
             <div>
-              <div class="eyebrow">Word #${snap.number} · One guess only</div>
+              <div class="eyebrow">One guess only</div>
               <h1>What's the word?</h1>
             </div>
             ${timerHtml()}
@@ -2247,7 +2177,7 @@ function renderPlayerLobby(snap) {
         <section class="panel how-panel">
           <div class="eyebrow">Your job as a clue writer</div>
           <ol class="how-list compact">
-            <li><b>See the secret word</b><span>One of the 5 words on the card. The guesser never sees them.</span></li>
+            <li><b>See the secret word</b><span>Drawn at random from the card. The guesser never sees it.</span></li>
             <li><b>Write two words</b><span>Two separate one-word clues. No spaces, no forms of the mystery word, no repeats of anyone else.</span></li>
             <li><b>Watch the clues cancel</b><span>Same clue or same word family = both cancelled before the guess.</span></li>
           </ol>
@@ -2261,7 +2191,6 @@ function wordStripHtml(snap) {
   if (!word) return ''
   return `<div class="word-strip" aria-label="Your mystery word">
     <div class="word-cell chosen">
-      <span class="word-num">${snap.number}</span>
       <span class="word-text">${esc(word)}</span>
       <span class="mystery-tag">mystery word</span>
     </div>
@@ -2287,8 +2216,7 @@ function clueWriterInnerHtml(snap, you) {
       ${reactionBarHtml('Send a reaction while you wait')}` : `
       ${clueFormHtml(snap, you)}
       <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. Every clue writer gives two clues.</p>`}
-    <button class="btn link-btn" data-action="rechoose">We don't know this word — ask for another number</button>`
-}
+`}
 
 function clueFormHtml(snap, you) {
   const slots = you.slots || 1
@@ -2323,45 +2251,12 @@ function renderPlayerGame(snap, you) {
   const activeName = snap.activeName || 'The guesser'
   let body = ''
 
-  if (snap.phase === 'choose') {
-    if (you?.isActive) {
-      body = `
-        <section class="turn-card">
-          <div class="eyebrow">You're the guesser</div>
-          <h1>Pick a number, 1 to 5</h1>
-          <p class="lead">Your number chooses the secret word everyone else will clue. You won't see the words.</p>
-          ${cardBackHtml()}
-          <div class="number-grid">
-            ${[1, 2, 3, 4, 5].map(n => `<button class="number-btn" data-action="choose-number" data-value="${n}" aria-label="Choose word number ${n}"><span>${n}</span></button>`).join('')}
-          </div>
-          <p class="tiny">Don't peek at anyone else's phone. Pick a number and wait for your clues.</p>
-        </section>`
-    } else if (you?.isParticipant) {
-      body = `
-        <section class="turn-card waiting-card">
-          <div class="eyebrow">Round ${snap.round} · Word choice</div>
-          <h1>${esc(activeName)} is picking a number</h1>
-          <p class="lead">They don't see the card. Their number picks which of the 5 words you'll have to clue.</p>
-          <div class="five-cards small" aria-hidden="true">
-            ${[1, 2, 3, 4, 5].map(n => `<div class="mini-back"><span>${n}</span></div>`).join('')}
-          </div>
-          <p class="waiting-note"><span class="pulse-dot"></span>Get your clue-writing finger ready…</p>
-        </section>
-        ${reactionBarHtml('Send a reaction while you wait')}`
-    } else {
-      body = `
-        <section class="turn-card waiting-card">
-          <div class="eyebrow">Round ${snap.round}</div>
-          <h1>You joined mid-turn</h1>
-          <p class="lead">${esc(activeName)} is picking a number. Watch this turn and you'll play from the next one.</p>
-        </section>`
-    }
-  } else if (snap.phase === 'clue') {
+  if (snap.phase === 'clue') {
     if (you?.isActive) {
       body = `
         <section class="turn-card waiting-card eyes-card">
           <div class="big-emoji" aria-hidden="true">🙈</div>
-          <div class="eyebrow">You're the guesser · Word #${snap.number}</div>
+          <div class="eyebrow">You're the guesser</div>
           <h1>Eyes off the other phones!</h1>
           <p class="lead">${snap.lockedCount} of ${snap.writersTotal} players have locked in their clue${snap.writersTotal === 1 ? '' : 's'}. Wait until it's time to guess.</p>
           ${timerHtml()}
@@ -2382,9 +2277,9 @@ function renderPlayerGame(snap, you) {
     } else {
       body = `
         <section class="turn-card waiting-card">
-          <div class="eyebrow">Round ${snap.round} · Word #${snap.number}</div>
+          <div class="eyebrow">Round ${snap.round} · Writing clues</div>
           <h1>You joined mid-turn</h1>
-          <p class="lead">${esc(activeName)} is guessing word #${snap.number} and the others are writing clues. You're in from the next turn.</p>
+          <p class="lead">${esc(activeName)} is guessing a random mystery word and the others are writing clues. You're in from the next turn.</p>
         </section>
         ${reactionBarHtml('Send a reaction while you wait')}`
     }
@@ -2432,7 +2327,7 @@ function renderPlayerGame(snap, you) {
         <section class="turn-card guess-card">
           <div class="phase-head">
             <div>
-              <div class="eyebrow">Word #${snap.number} · One guess only</div>
+              <div class="eyebrow">One guess only</div>
               <h1>What's the word?</h1>
             </div>
             ${timerHtml()}
@@ -2455,7 +2350,7 @@ function renderPlayerGame(snap, you) {
         <section class="turn-card waiting-card">
           <div class="phase-head">
             <div>
-              <div class="eyebrow">Word #${snap.number} · One guess only</div>
+              <div class="eyebrow">One guess only</div>
               <h1>${esc(activeName)} is guessing…</h1>
             </div>
             ${timerHtml()}
@@ -2632,8 +2527,6 @@ function handleAction(action, value, dir = null) {
     else if (action === 'next-turn') nextTurn()
     else if (action === 'play-again') playAgain()
     // The host plays on this screen too.
-    else if (action === 'choose-number') hostChooseNumber(session.selfId, value)
-    else if (action === 'rechoose') hostRechoose(session.selfId)
     else if (action === 'edit-clues') editClues()
     else if (action === 'cancel-edit-clues') cancelEditClues()
     else if (action === 'toggle-clue') toggleClueLocal(value)
@@ -2647,8 +2540,6 @@ function handleAction(action, value, dir = null) {
 
   if (!snap) return
   switch (action) {
-    case 'choose-number': chooseNumber(value); break
-    case 'rechoose': session.net.sendIntent({ type: 'rechoose' }, snap.hostId); break
     case 'edit-clues': editClues(); break
     case 'cancel-edit-clues': cancelEditClues(); break
     case 'toggle-clue': session.net.sendIntent({ type: 'toggle-cancel', clueId: value }, snap.hostId); break
