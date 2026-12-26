@@ -54,6 +54,7 @@ let lastRenderKey = ''
 /* audio state owned by the host screen */
 let audioPhase = null
 let audioRound = null
+let audioCardCueTimer = null
 const audioTimer = { key: null, lastSec: null }
 
 const NO_UI_TAP = new Set([
@@ -109,6 +110,7 @@ function syncHostAudio() {
   const s = session.state
   if (audioPhase === s.phase && audioRound === s.round) return
   const prevPhase = audioPhase
+  if (audioCardCueTimer) { clearTimeout(audioCardCueTimer); audioCardCueTimer = null }
   audioPhase = s.phase
   audioRound = s.round
   if (s.phase === 'lobby') {
@@ -125,7 +127,13 @@ function syncHostAudio() {
   } else if (s.phase === 'guess' || s.phase === 'reveal') {
     audio.playMusic('music_guess', { fade: 0.3, loop: true })
   } else if (s.phase === 'turn_end') {
-    if (s.result) hostCue(s.result.outcome === 'success' ? 'cardKept' : 'cardReturned')
+    if (s.result) {
+      const cue = s.result.outcome === 'success' ? 'cardKept' : 'cardReturned'
+      audioCardCueTimer = setTimeout(() => {
+        audioCardCueTimer = null
+        if (session?.state?.phase === 'turn_end') hostCue(cue)
+      }, 320)
+    }
   } else if (s.phase === 'game_end') {
     const celebrated = (s.solved?.length || 0) >= 7
     audio.playJingle(celebrated ? 'jingle_victory' : 'jingle_end', { fadeOut: 0.4 })
@@ -1738,6 +1746,7 @@ function leaveRoom() {
   if (hostTimer) { clearInterval(hostTimer); hostTimer = null }
   if (old.role === 'host') {
     audio.stopMusic(0.2)
+    if (audioCardCueTimer) { clearTimeout(audioCardCueTimer); audioCardCueTimer = null }
     audioPhase = null
     audioRound = null
     audioTimer.key = null

@@ -15,6 +15,8 @@ Built with the phone-join technique from `phone-join-tech-for-new-game.md`: a st
 - **Host a room** on a laptop, TV or tablet. The host plays too: put your name at the table in the lobby. The lobby shows a QR code and room code; tap the QR to show it full screen, with a live count of players joined. Players in the phone lobby can also tap the Room badge at the top of their screen to show that same full-screen QR code and invite the next person.
 - **Join** from a phone with the QR code or room code and a display name. The host counts as one player, so you need **3 to 10 players total**: the host plus at least 2 phones. Admin controls (start, skip an offline player, move on, call a guess, play again) stay on the host screen.
 - **Host playing** — when the host is the guesser, the card words stay hidden on the big screen. When the host is a clue writer, the random mystery word and clue boxes appear on the host screen, and the clue writer on a phone still writes on their own phone.
+
+- **Music and sound** — the host screen plays the original Two Tips soundtrack (lobby, clue, guess remix and end jingles) with sound effects for joins, clue locks, timers, reveals, verdicts, cards and reactions. Phones play effects only. Audio unlocks on each device's first tap, and the **Sound on/off** button mutes everything and remembers the choice in `localStorage`.
 - **Round intro** — each round opens with a short intro showing **Round X of 13** and **who is the guesser** on the host screen and every phone. Clue time starts automatically after 4 seconds, or the host can tap **Start clue time** to move on immediately.
 - **Random mystery word** — each turn draws a random word from the card. There is no number picking: clue writers immediately see that mystery word (and not the other four card words), while the guesser never sees it until the reveal.
 - **Write two clues** — every other player secretly writes **two one-word clues** for the random mystery word, regardless of player count. With exactly 3 players the official game already uses this two-clue rule; here it applies to every table size.
@@ -62,6 +64,8 @@ The host tab must stay open and awake. Closing or reloading it ends the session 
 - `index.html` — page shell, preview tags, favicon
 - `styles.css` — responsive host-table and phone UI
 - `app.js` — screens, host/player flow, presence, timers, QR display and scanner
+- `audio.js` — plain Web Audio music and sound-effect controller
+- `audio/music/`, `audio/sfx/` — original Two Tips cues as Ogg Vorbis with MP3 fallback
 - `rules.js` — pure rules: deck deal, clue validation, word-family comparison, cancellation, score table
 - `cards.js` — 130 bundled cards, 5 words each
 - `net.js` — room codes, MQTT transport, join-link parsing
