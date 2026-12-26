@@ -1659,7 +1659,7 @@ function topbar(snap) {
         ${inGame ? `<span class="chip">Round ${snap.round}</span>` : ''}
         ${inGame || snap.phase === 'game_end'
           ? `<span class="chip soft">Deck ${snap.cardsLeft}</span><span class="chip score-chip">Score ${snap.score}</span>`
-          : `<span class="chip code-chip">Room ${esc(snap.code)}</span>`}
+          : `<button class="chip code-chip chip-btn" data-action="show-qr" aria-label="Show room QR code" title="Show room QR code">Room ${esc(snap.code)}<span class="chip-qr" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor"><rect x="1" y="1" width="4" height="4"/><rect x="2.2" y="2.2" width="1.6" height="1.6" fill="var(--teal)"/><rect x="7" y="1" width="4" height="4"/><rect x="8.2" y="2.2" width="1.6" height="1.6" fill="var(--teal)"/><rect x="1" y="7" width="4" height="4"/><rect x="2.2" y="8.2" width="1.6" height="1.6" fill="var(--teal)"/><rect x="6.3" y="6.3" width="1.5" height="1.5"/><rect x="8.6" y="6.3" width="2.4" height="1.5"/><rect x="6.3" y="8.6" width="1.5" height="2.4"/><rect x="8.8" y="8.8" width="2.2" height="2.2"/></svg></span></button>`}
       </div>
       <button class="btn ghost tiny" data-action="leave">Leave</button>
     </header>`
@@ -2171,6 +2171,7 @@ function renderPlayerLobby(snap) {
         </section>
         <section class="panel">
           <div class="panel-head"><h2>At the table <span class="count-badge">${snap.connectedCount}</span></h2><span class="mini-note">3 to ${snap.maxPlayers} players</span></div>
+          <p class="tiny invite-hint">Tap the Room badge at the top to show the QR code so a friend can scan and join.</p>
           ${playerListHtml(snap.players)}
           ${snap.connectedCount < MIN_PLAYERS ? `<p class="empty-note">Waiting for ${MIN_PLAYERS - snap.connectedCount} more player${MIN_PLAYERS - snap.connectedCount === 1 ? '' : 's'}. The host counts as a player.</p>` : ''}
         </section>
@@ -2410,7 +2411,7 @@ function render() {
   }
   const snap = session.role === 'host' ? session.snap : session.snap
   if (!snap) return
-  if (session.role === 'host' && snap.phase === 'lobby') updateQrFullPlayers(snap)
+  if (snap.phase === 'lobby') updateQrFullPlayers(snap)
 
   const you = currentYou()
   let key

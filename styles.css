@@ -292,6 +292,11 @@ input::placeholder { color: #97a29e; font-weight: 500; letter-spacing: normal; }
 .chip.soft { background: var(--teal-pale); }
 .chip.score-chip { background: var(--mustard-pale); }
 .chip.code-chip { background: var(--teal); color: #fff8ea; letter-spacing: 0.08em; }
+.chip-btn { cursor: pointer; font-family: inherit; line-height: 1.15; -webkit-tap-highlight-color: transparent; }
+.chip-btn:active { transform: translateY(1px); }
+.chip-btn:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+.chip-qr { display: inline-flex; align-items: center; margin-left: 2px; opacity: 0.95; }
+.invite-hint { margin: 0 0 10px; }
 .topbar .btn.leave { margin-left: 4px; }
 .topbar .btn.ghost.tiny { color: var(--ink-soft); }
 

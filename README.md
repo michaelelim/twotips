@@ -12,7 +12,7 @@ Built with the phone-join technique from `phone-join-tech-for-new-game.md`: a st
 
 ## How to play
 
-- **Host a room** on a laptop, TV or tablet. The host plays too: put your name at the table in the lobby. The lobby shows a QR code and room code; tap the QR to show it full screen, with a live count of players joined.
+- **Host a room** on a laptop, TV or tablet. The host plays too: put your name at the table in the lobby. The lobby shows a QR code and room code; tap the QR to show it full screen, with a live count of players joined. Players in the phone lobby can also tap the Room badge at the top of their screen to show that same full-screen QR code and invite the next person.
 - **Join** from a phone with the QR code or room code and a display name. The host counts as one player, so you need **3 to 10 players total**: the host plus at least 2 phones. Admin controls (start, skip an offline player, move on, call a guess, play again) stay on the host screen.
 - **Host playing** — when the host is the guesser, the card words stay hidden on the big screen. When the host is a clue writer, the random mystery word and clue boxes appear on the host screen, and the clue writer on a phone still writes on their own phone.
 - **Random mystery word** — each turn draws a random word from the card. There is no number picking: clue writers immediately see that mystery word (and not the other four card words), while the guesser never sees it until the reveal.
