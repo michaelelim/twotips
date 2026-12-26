@@ -831,25 +831,59 @@ button.clue-token:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(
 
 /* --------------------------- QR overlay + scanner --------------------------- */
 
+body.qr-open { overflow: hidden; }
 #qr-full {
-  position: fixed; inset: 0; z-index: 140;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-  padding: 20px;
+  position: fixed; inset: 0; z-index: 200;
+  width: 100vw; height: 100vh; height: 100dvh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: clamp(8px, 1.4vmin, 16px);
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   background: var(--paper);
   background-image: radial-gradient(rgba(28, 47, 43, 0.075) 1.2px, transparent 1.2px);
   background-size: 22px 22px;
+  overflow: hidden;
+  touch-action: manipulation;
+  overscroll-behavior: contain;
 }
 .qr-big {
-  width: min(80vmin, 620px);
-  padding: 16px;
+  flex: 0 0 auto;
+  width: min(94vw, calc(100vh - 104px));
+  width: min(94vw, calc(100dvh - 104px));
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  box-sizing: border-box;
+  padding: clamp(8px, 1.8vmin, 20px);
   background: #fff;
-  border: 3px solid var(--line);
-  border-radius: 24px;
-  box-shadow: 8px 8px 0 rgba(28, 47, 43, 0.15);
+  border: clamp(3px, 0.4vmin, 6px) solid var(--line);
+  border-radius: clamp(16px, 3vmin, 32px);
+  box-shadow: clamp(5px, 1vmin, 12px) clamp(5px, 1vmin, 12px) 0 rgba(28, 47, 43, 0.15);
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
 }
-.qr-big svg { display: block; width: 100%; height: auto; }
-.qr-join-code { font-family: var(--serif); font-weight: 800; font-size: clamp(2rem, 7vw, 3.4rem); letter-spacing: 0.22em; text-indent: 0.22em; }
-.qr-close { font-size: 0.82rem; font-weight: 700; color: var(--ink-soft); }
+.qr-big svg { display: block; width: 100%; height: 100%; }
+.qr-footer { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 0 0 auto; max-width: 100%; }
+.qr-footer { gap: 4px; }
+.qr-join-code { font-family: var(--serif); font-weight: 800; font-size: clamp(1.15rem, 3vmin, 2.6rem); line-height: 1.15; letter-spacing: 0.22em; text-indent: 0.22em; }
+.qr-joined {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 12px; border: 2px solid var(--line); border-radius: 999px;
+  background: var(--mustard-pale); color: var(--ink);
+  font-weight: 800; font-size: clamp(0.82rem, 2vmin, 1.4rem); line-height: 1.25;
+  white-space: nowrap;
+}
+.qr-close { font-size: clamp(0.68rem, 1.4vmin, 0.95rem); font-weight: 700; color: var(--ink-soft); line-height: 1.2; }
+
+/* On wide screens put the join code beside the code so the QR can use the full height. */
+@media (orientation: landscape) and (min-aspect-ratio: 5/4) {
+  #qr-full { flex-direction: row; gap: clamp(14px, 3vmin, 48px); }
+  .qr-big {
+    width: min(94vh, 72vw);
+    width: min(94dvh, 72vw);
+  }
+  .qr-footer { align-items: flex-start; }
+  .qr-join-code { font-size: clamp(1.3rem, 4vmin, 3.2rem); }
+  .qr-close { font-size: clamp(0.75rem, 1.5vmin, 1rem); }
+}
 
 #scanner {
   position: fixed; inset: 0; z-index: 160;

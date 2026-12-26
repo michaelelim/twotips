@@ -322,11 +322,21 @@ function drawInlineQr() {
   }
 }
 
+let qrOverlayCleanup = null
+
+function updateQrFullPlayers(snap = session?.snap) {
+  const el = document.getElementById('qr-full')
+  if (!el) return
+  const label = el.querySelector('.qr-joined')
+  if (!label) return
+  const count = snap?.connectedCount ?? 0
+  label.textContent = `Players: ${count}`
+}
+
 function showQrFull() {
   if (!session?.code) return
   if (session.role === 'host' && !session.connected) { toast('Still connecting to the relay.'); return }
-  const existing = document.getElementById('qr-full')
-  if (existing) { existing.remove(); return }
+  if (document.getElementById('qr-full')) { removeQrOverlay(); return }
   let svg = ''
   try {
     const url = roomUrl(session.code, session.role === 'host' ? session.brokerIndex : session.broker)
@@ -335,22 +345,72 @@ function showQrFull() {
   const el = document.createElement('div')
   el.id = 'qr-full'
   el.setAttribute('role', 'dialog')
-  el.setAttribute('aria-label', 'Room QR code')
+  el.setAttribute('aria-label', 'Room QR code full screen')
   el.innerHTML = `
     <div class="qr-big">${svg}</div>
-    <div class="qr-join-code">${esc(session.code)}</div>
-    <div class="qr-close">Tap anywhere to close</div>`
-  el.addEventListener('click', () => el.remove())
-  document.body.appendChild(el)
-  const onKey = e => {
-    if (e.key === 'Escape') { el.remove(); document.removeEventListener('keydown', onKey) }
+    <div class="qr-footer">
+      <div class="qr-join-code">${esc(session.code)}</div>
+      <div class="qr-joined" aria-live="polite">Players: ${session.snap?.connectedCount ?? 0}</div>
+      <div class="qr-close">Tap anywhere to close</div>
+    </div>`
+  let enteredFs = false
+  let closed = false
+  const exitNativeFs = () => {
+    if (!enteredFs) return
+    try {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen
+      if (exit) { const res = exit.call(document); if (res?.catch) res.catch(() => {}) }
+    } catch (e) {}
   }
+  const close = () => {
+    if (closed) return
+    closed = true
+    document.removeEventListener('keydown', onKey)
+    document.removeEventListener('fullscreenchange', onFsChange)
+    document.removeEventListener('webkitfullscreenchange', onFsChange)
+    document.body.classList.remove('qr-open')
+    el.remove()
+    if (qrOverlayCleanup === close) qrOverlayCleanup = null
+    exitNativeFs()
+  }
+  const onKey = e => {
+    if (e.key === 'Escape') { e.preventDefault(); close() }
+  }
+  const onFsChange = () => {
+    if (enteredFs && document.fullscreenElement !== el && document.webkitFullscreenElement !== el) close()
+  }
+  el.addEventListener('click', close)
+  document.body.classList.add('qr-open')
+  document.body.appendChild(el)
   document.addEventListener('keydown', onKey)
+  document.addEventListener('fullscreenchange', onFsChange)
+  document.addEventListener('webkitfullscreenchange', onFsChange)
+  qrOverlayCleanup = close
+  try {
+    const request = el.requestFullscreen || el.webkitRequestFullscreen
+    if (request) {
+      const res = request.call(el, { navigationUI: 'hide' })
+      if (res?.then) {
+        res.then(() => {
+          enteredFs = true
+          if (!closed && document.fullscreenElement !== el && document.webkitFullscreenElement !== el) close()
+        }).catch(() => {})
+      } else {
+        enteredFs = true
+      }
+    }
+  } catch (e) {}
 }
 
 function removeQrOverlay() {
+  if (qrOverlayCleanup) {
+    const cleanup = qrOverlayCleanup
+    qrOverlayCleanup = null
+    cleanup()
+  }
   const el = document.getElementById('qr-full')
   if (el) el.remove()
+  document.body.classList.remove('qr-open')
 }
 
 /* ------------------------------------------------------------------ */
@@ -2227,6 +2287,7 @@ function render() {
   }
   const snap = session.role === 'host' ? session.snap : session.snap
   if (!snap) return
+  if (session.role === 'host' && snap.phase === 'lobby') updateQrFullPlayers(snap)
 
   const you = currentYou()
   let key
