@@ -20,6 +20,29 @@ const HEARTBEAT_MS = 800
 const DISCONNECT_MS = 15000
 const STALE_MS = 60000
 const ACTIVE_AWAY_MS = 22000
+const MIN_REACTION_GAP = 550
+const REACTIONS = [
+  { emoji: '❤️', label: 'love' },
+  { emoji: '👏', label: 'clap' },
+  { emoji: '😂', label: 'funny face' },
+  { emoji: '🤣', label: 'rolling laugh' },
+  { emoji: '🤪', label: 'zany face' },
+  { emoji: '😜', label: 'silly face' },
+  { emoji: '😎', label: 'cool' },
+  { emoji: '🥳', label: 'party face' },
+  { emoji: '🤩', label: 'star-struck' },
+  { emoji: '😱', label: 'shocked' },
+  { emoji: '🤯', label: 'mind blown' },
+  { emoji: '💩', label: 'poop' },
+  { emoji: '🤡', label: 'clown' },
+  { emoji: '👻', label: 'ghost' },
+  { emoji: '🤖', label: 'robot' },
+  { emoji: '🐸', label: 'frog' },
+  { emoji: '🙈', label: 'see-no-evil' },
+  { emoji: '🙊', label: 'speak-no-evil' },
+  { emoji: '🔥', label: 'fire' },
+  { emoji: '🎉', label: 'party' }
+]
 
 let session = null
 let hostTimer = null
@@ -58,6 +81,68 @@ function toast(message) {
 function forceRender() {
   lastRenderKey = ''
   render()
+}
+
+let reactionLayer = null
+
+function showReaction(emoji, name = '') {
+  if (!REACTIONS.some(r => r.emoji === emoji) || !document.body) return
+  if (!reactionLayer || !reactionLayer.isConnected) {
+    reactionLayer = document.createElement('div')
+    reactionLayer.id = 'reaction-layer'
+    reactionLayer.className = 'reaction-layer'
+    reactionLayer.setAttribute('aria-hidden', 'true')
+    document.body.appendChild(reactionLayer)
+  }
+  const bubble = document.createElement('div')
+  bubble.className = 'reaction-pop'
+  bubble.style.setProperty('--x', (8 + Math.random() * 78).toFixed(1) + '%')
+  const emojiEl = document.createElement('span')
+  emojiEl.className = 'reaction-emoji'
+  emojiEl.textContent = emoji
+  bubble.appendChild(emojiEl)
+  if (name) {
+    const nameEl = document.createElement('span')
+    nameEl.className = 'reaction-name'
+    nameEl.textContent = String(name).slice(0, 24)
+    bubble.appendChild(nameEl)
+  }
+  reactionLayer.appendChild(bubble)
+  setTimeout(() => bubble.remove(), 2100)
+}
+
+function reactionBarHtml(title = 'Send a reaction') {
+  return `
+    <div class="reaction-bar">
+      <div class="eyebrow">${esc(title)}</div>
+      <div class="reaction-buttons">
+        ${REACTIONS.map(r => `<button class="reaction-btn" type="button" data-action="react" data-value="${r.emoji}" aria-label="React with ${r.label}" title="${r.label}">${r.emoji}</button>`).join('')}
+      </div>
+      <p class="hint center">Reactions pop up live for everyone.</p>
+    </div>`
+}
+
+function canReactNow(snap) {
+  if (!snap) return false
+  return snap.phase !== 'lobby'
+}
+
+function sendReaction(emoji) {
+  const snap = session?.snap
+  if (!session || !snap || !canReactNow(snap)) return
+  if (!REACTIONS.some(r => r.emoji === emoji)) return
+  const now = Date.now()
+  if (session.lastReactionAt && now - session.lastReactionAt < MIN_REACTION_GAP) return
+  session.lastReactionAt = now
+  const name = session.role === 'host'
+    ? (snap.players?.find(p => p.id === session.selfId)?.name || 'Host')
+    : (session.name || 'Player')
+  if (session.role === 'host') {
+    showReaction(emoji, name)
+    if (session.net) session.net.sendEvent({ kind: 'reaction', emoji, name })
+  } else {
+    session.net.sendIntent({ type: 'react', emoji }, snap.hostId)
+  }
 }
 
 function saveName(name) {
@@ -443,6 +528,7 @@ function createInitialState(code, hostId, hostName) {
     clues: [],
     clueSeq: 0,
     guess: null,
+    votes: {},
     result: null,
     phaseDeadline: 0,
     activeAwaySince: null
@@ -559,6 +645,32 @@ function snapshotFor(viewerId) {
   const totalMs = phase === 'clue' ? CLUE_MS : phase === 'compare' ? COMPARE_MS : phase === 'guess' ? GUESS_MS : phase === 'turn_end' ? TURN_END_MS : 0
   const remaining = s.phaseDeadline ? Math.max(0, s.phaseDeadline - now) : 0
 
+  let vote = null
+  if (phase === 'reveal') {
+    const eligibleIds = voteEligibleIds(s)
+    const votes = s.votes || {}
+    const hasVote = id => Object.prototype.hasOwnProperty.call(votes, id) && (votes[id] === true || votes[id] === false)
+    const list = eligibleIds.map(id => ({
+      name: authorName(s, id),
+      connected: !!s.players[id]?.connected,
+      vote: hasVote(id) ? !!votes[id] : null
+    }))
+    const correct = list.filter(v => v.vote === true).length
+    const wrong = list.filter(v => v.vote === false).length
+    const cast = correct + wrong
+    const pendingConnected = list.filter(v => v.connected && v.vote === null).length
+    const myVote = viewerId && hasVote(viewerId) ? !!votes[viewerId] : null
+    vote = {
+      eligible: eligibleIds.length,
+      cast, correct, wrong,
+      pending: pendingConnected,
+      tied: cast > 0 && pendingConnected === 0 && correct === wrong,
+      voters: list,
+      canVote: phase === 'reveal' && !!viewerId && eligibleIds.includes(viewerId) && !!s.players[viewerId]?.connected,
+      myVote
+    }
+  }
+
   let you = null
   if (viewerId) {
     you = {
@@ -612,6 +724,7 @@ function snapshotFor(viewerId) {
     phaseRemaining: remaining,
     phaseTotal: totalMs,
     guessText: phase === 'reveal' && s.guess ? s.guess.text : null,
+    vote,
     word: revealWord,
     result,
     history: phase === 'game_end' ? s.history.map(h => ({ ...h })) : null,
@@ -726,6 +839,7 @@ function pickNextActive(s) {
 function beginTurn() {
   const s = session.state
   s.guess = null
+  s.votes = {}
   s.result = null
   s.number = null
   s.clues = []
@@ -780,6 +894,7 @@ function playAgain() {
   s.activeId = null
   s.clues = []
   s.guess = null
+  s.votes = {}
   s.result = null
   s.phaseDeadline = 0
   s.rotation = []
@@ -875,6 +990,52 @@ function applyVerdict(correct) {
   const s = session.state
   if (s.phase !== 'reveal') return
   finishTurn(correct ? 'success' : 'wrong')
+}
+
+// Everyone except the guesser votes on the guess. A strict majority of the
+// eligible voters wins; if all connected voters are done and it is still tied,
+// the reveal stays open until the host overrides it.
+function voteEligibleIds(s) {
+  return (s.participants || []).filter(id => id !== s.activeId)
+}
+
+function decideVote(s) {
+  const eligible = voteEligibleIds(s)
+  const votes = s.votes || {}
+  const total = eligible.length
+  if (!total) return null
+  let correct = 0
+  let wrong = 0
+  for (const id of eligible) {
+    if (votes[id] === true) correct += 1
+    else if (votes[id] === false) wrong += 1
+  }
+  if (correct > total / 2) return 'success'
+  if (wrong > total / 2) return 'wrong'
+  const pendingConnected = eligible.filter(id => s.players[id]?.connected && votes[id] === undefined)
+  if (pendingConnected.length === 0 && correct !== wrong) return correct > wrong ? 'success' : 'wrong'
+  return null
+}
+
+function hostRecordVote(playerId, correct) {
+  const s = session.state
+  if (s.phase !== 'reveal') return { ok: false, error: 'Voting is closed for this turn.' }
+  if (playerId === s.activeId) return { ok: false, error: "The guesser doesn't vote." }
+  if (!voteEligibleIds(s).includes(playerId)) return { ok: false, error: "You're not voting this turn." }
+  if (playerId !== session.selfId && !s.players[playerId]?.connected) return { ok: false }
+  if (!s.votes || typeof s.votes !== 'object') s.votes = {}
+  s.votes[playerId] = !!correct
+  const outcome = decideVote(s)
+  if (outcome) { finishTurn(outcome); return { ok: true } }
+  s.version += 1
+  broadcast(true)
+  return { ok: true }
+}
+
+function hostVoteLocal(correct) {
+  if (!session) return
+  const res = hostRecordVote(session.selfId, correct)
+  if (!res.ok && res.error) toast(res.error)
 }
 
 // Admin override for the turn that just finished. Reverses the score/deck
@@ -1054,6 +1215,7 @@ function hostSubmitGuess(playerId, rawText) {
   const check = validateGuess(rawText)
   if (!check.ok) return { ok: false, error: check.error }
   s.guess = { text: check.text, by: playerId, at: Date.now() }
+  s.votes = {}
   s.phase = 'reveal'
   s.phaseDeadline = 0
   s.version += 1
@@ -1116,6 +1278,11 @@ function hostTick() {
   } else {
     if (changed && s.phase === 'clue' && allWritersLocked(s)) {
       closeClue()
+    } else if (changed && s.phase === 'reveal') {
+      const outcome = decideVote(s)
+      if (outcome) { finishTurn(outcome); return }
+      s.version += 1
+      broadcast(true)
     } else if (changed) {
       s.version += 1
       broadcast(true)
@@ -1197,6 +1364,10 @@ function hostIntent(rawPeerId, msg) {
       finishTurn('skip')
       return
     }
+    if (s.phase === 'reveal') {
+      const outcome = decideVote(s)
+      if (outcome) { finishTurn(outcome); return }
+    }
     s.version += 1
     broadcast(true)
     if (s.phase === 'clue' && allWritersLocked(s)) closeClue()
@@ -1231,9 +1402,19 @@ function hostIntent(rawPeerId, msg) {
   } else if (msg.type === 'skip') {
     if (s.phase !== 'guess' || peerId !== s.activeId) return
     finishTurn('skip')
-  } else if (msg.type === 'verdict') {
-    if (s.phase !== 'reveal' || peerId !== s.activeId) return
-    applyVerdict(!!msg.correct)
+  } else if (msg.type === 'vote') {
+    const res = hostRecordVote(peerId, !!msg.correct)
+    if (!res.ok && res.error) net.sendEvent({ kind: 'notice', message: res.error }, peerId)
+  } else if (msg.type === 'react') {
+    if (s.phase === 'lobby') return
+    if (!REACTIONS.some(r => r.emoji === msg.emoji)) return
+    const now = Date.now()
+    if (!session.lastReactionBy) session.lastReactionBy = {}
+    if (now - (session.lastReactionBy[peerId] || 0) < MIN_REACTION_GAP) return
+    session.lastReactionBy[peerId] = now
+    const name = player.name || s.knownNames[peerId] || 'Player'
+    showReaction(msg.emoji, name)
+    net.sendEvent({ kind: 'reaction', emoji: msg.emoji, name })
   }
 }
 
@@ -1304,6 +1485,8 @@ function joinRoomAsPlayer(prefill = {}) {
         ui.editingClues = !snap.you.submitted || ui.editingClues
         forceRender()
       }
+    } else if (evt.kind === 'reaction') {
+      showReaction(evt.emoji, evt.name)
     }
   })
   net.onIntent(() => {})
@@ -1470,10 +1653,10 @@ function submitGuessFromForm() {
   session.net.sendIntent({ type: 'guess', text: check.text }, snap.hostId)
 }
 
-function sendVerdict(correct) {
+function sendVote(correct) {
   const snap = session?.snap
-  if (!snap || snap.phase !== 'reveal' || !snap.you?.isActive) return
-  session.net.sendIntent({ type: 'verdict', correct: !!correct }, snap.hostId)
+  if (!snap || snap.phase !== 'reveal' || !snap.vote?.canVote) return
+  session.net.sendIntent({ type: 'vote', correct: !!correct }, snap.hostId)
 }
 
 function leaveRoom() {
@@ -1609,6 +1792,24 @@ function lastVerdictAdminHtml(history) {
     <p class="tiny">Round ${last.turn} · ${esc(last.activeName)}${last.guess ? ` guessed “${esc(last.guess)}”` : ''} · the word was “${esc(last.word)}”</p>
     ${verdictToggleHtml(last.outcome)}
   </div>`
+}
+
+function voteTallyHtml(vote, { host = false } = {}) {
+  if (!vote) return ''
+  const total = vote.eligible || 0
+  const cast = vote.cast || 0
+  let line
+  if (vote.tied) {
+    line = `Tied ${vote.correct}–${vote.wrong}. ${host ? 'Use admin override to decide.' : 'Waiting for the host to decide.'}`
+  } else if (!cast) {
+    line = total ? `0 of ${total} vote${total === 1 ? '' : 's'} in` : 'Waiting for voters'
+  } else {
+    line = `${cast} of ${total} vote${total === 1 ? '' : 's'} in · ${vote.correct} correct · ${vote.wrong} wrong`
+  }
+  const chips = host && vote.voters?.length
+    ? `<div class="vote-voters">${vote.voters.map(v => `<span class="vote-chip ${v.vote === true ? 'is-yes' : v.vote === false ? 'is-no' : ''}">${esc(v.name)} ${v.vote === true ? '✓' : v.vote === false ? '✗' : (v.connected ? '…' : 'offline')}</span>`).join('')}</div>`
+    : ''
+  return `<div class="vote-tally" aria-live="polite"><div class="vote-summary">${esc(line)}</div>${chips}</div>`
 }
 
 function resultCardHtml(result, { host = false } = {}) {
@@ -1772,7 +1973,8 @@ function renderHostGame(snap) {
           <p class="waiting-note"><span class="pulse-dot"></span>${esc(activeName)} is looking at their phone…</p>
           <p class="tiny">The 5 words stay hidden on this screen so the guesser can't peek.</p>
           ${!snap.activeConnected ? '<button class="btn ghost small" data-action="host-skip-turn">Skip turn (player offline)</button>' : ''}
-        </section>`
+        </section>
+        ${reactionBarHtml('Send a reaction while you wait')}`
     }
   } else if (snap.phase === 'clue') {
     if (hostActive) {
@@ -1785,7 +1987,8 @@ function renderHostGame(snap) {
           </div>
           ${writerChipsHtml(snap)}
           <p class="hint">No card words are shown on this screen while you're the guesser.</p>
-        </section>`
+        </section>
+        ${reactionBarHtml('Send a reaction while you wait')}`
     } else if (hostWriter) {
       body = `
         <div class="host-clue-layout">
@@ -1875,19 +2078,33 @@ function renderHostGame(snap) {
         <p class="waiting-note"><span class="pulse-dot"></span>Waiting for ${esc(activeName)} to say the word…</p>
         <p class="tiny">Tap ♥ to highlight a clue you like. Everyone sees the highlights live.</p>
         ${snap.isFinalTurn ? '<p class="tiny final-turn-note">Final turn: a wrong guess removes a card you already got.</p>' : ''}
-        ${!snap.activeConnected ? '<button class="btn ghost small" data-action="host-skip-turn">Skip turn (guesser offline)</button>' : ''}`
+        ${!snap.activeConnected ? '<button class="btn ghost small" data-action="host-skip-turn">Skip turn (guesser offline)</button>' : ''}
+        ${reactionBarHtml('Send a reaction while you wait')}`
     }
   } else if (snap.phase === 'reveal') {
     const guess = snap.guessText || ''
+    const vote = snap.vote || { eligible: 0, cast: 0, correct: 0, wrong: 0, canVote: false, myVote: null, voters: [] }
     body = `
       <section class="host-phase-card reveal-stage">
         <div class="eyebrow">Round ${snap.round} · The word was</div>
         <div class="answer-word">${esc(snap.word)}</div>
         <div class="guess-line">${hostActive ? 'You' : esc(activeName)} guessed <b>“${esc(guess)}”</b></div>
-        <p class="lead">${hostActive ? 'Did you get it right?' : `Did ${esc(activeName)} get it right?`} Only one guess, and pronunciation counts.</p>
-        <div class="verdict-row">
-          <button class="btn success big" data-action="host-verdict" data-value="1">Correct! ✓</button>
-          <button class="btn danger big" data-action="host-verdict" data-value="0">Wrong ✗</button>
+        ${hostActive
+          ? `<p class="lead">Your guess is in. The other players are voting on it — majority wins.</p>
+             <p class="waiting-note"><span class="pulse-dot"></span>Waiting for the table to vote…</p>`
+          : `<p class="lead">Was ${esc(activeName)}'s guess right? Vote below — majority wins.</p>
+             ${vote.canVote ? `<div class="verdict-row">
+               <button class="btn success big" data-action="host-vote" data-value="1" aria-pressed="${vote.myVote === true}">Correct ✓</button>
+               <button class="btn danger big" data-action="host-vote" data-value="0" aria-pressed="${vote.myVote === false}">Wrong ✗</button>
+             </div>` : ''}`}
+        ${voteTallyHtml(vote, { host: true })}
+        <div class="admin-override">
+          <div class="eyebrow">Admin override</div>
+          <p class="tiny">Skip the vote and decide now.</p>
+          <div class="verdict-row override-row">
+            <button class="btn success small" data-action="host-verdict" data-value="1">Override: Correct</button>
+            <button class="btn danger small" data-action="host-verdict" data-value="0">Override: Wrong</button>
+          </div>
         </div>
         <p class="tiny">${snap.isFinalTurn
           ? 'Final turn: if this guess is wrong, one card you already got is removed.'
@@ -2067,7 +2284,8 @@ function clueWriterInnerHtml(snap, you) {
       <div class="row-actions">
         <button class="btn ghost small" data-action="edit-clues">Edit clue${you.slots > 1 ? 's' : ''}</button>
       </div>
-      <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. You can still edit until everyone is done.</p>` : `
+      <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. You can still edit until everyone is done.</p>
+      ${reactionBarHtml('Send a reaction while you wait')}` : `
       ${clueFormHtml(snap, you)}
       <p class="hint">${snap.lockedCount} of ${snap.writersTotal} players locked in. ${you.slots > 1 ? 'With 3 players, each clue writer gives two clues.' : ''}</p>`}
     <button class="btn link-btn" data-action="rechoose">We don't know this word — ask for another number</button>`
@@ -2129,7 +2347,8 @@ function renderPlayerGame(snap, you) {
             ${[1, 2, 3, 4, 5].map(n => `<div class="mini-back"><span>${n}</span></div>`).join('')}
           </div>
           <p class="waiting-note"><span class="pulse-dot"></span>Get your clue-writing finger ready…</p>
-        </section>`
+        </section>
+        ${reactionBarHtml('Send a reaction while you wait')}`
     } else {
       body = `
         <section class="turn-card waiting-card">
@@ -2147,7 +2366,8 @@ function renderPlayerGame(snap, you) {
           <h1>Eyes off the other phones!</h1>
           <p class="lead">${snap.lockedCount} of ${snap.writersTotal} players have locked in their clue${snap.writersTotal === 1 ? '' : 's'}. Wait until it's time to guess.</p>
           ${timerHtml()}
-        </section>`
+        </section>
+        ${reactionBarHtml('Send a reaction while you wait')}`
     } else if (you?.isWriter) {
       body = `
         <section class="turn-card clue-card">
@@ -2166,7 +2386,8 @@ function renderPlayerGame(snap, you) {
           <div class="eyebrow">Round ${snap.round} · Word #${snap.number}</div>
           <h1>You joined mid-turn</h1>
           <p class="lead">${esc(activeName)} is guessing word #${snap.number} and the others are writing clues. You're in from the next turn.</p>
-        </section>`
+        </section>
+        ${reactionBarHtml('Send a reaction while you wait')}`
     }
   } else if (snap.phase === 'compare') {
     if (you?.isActive) {
@@ -2243,20 +2464,28 @@ function renderPlayerGame(snap, you) {
           ${you?.isParticipant ? clueBlock : '<p class="lead">You joined mid-turn, so watch this one.</p>'}
           <p class="waiting-note"><span class="pulse-dot"></span>${snap.clues.length} clue${snap.clues.length === 1 ? '' : 's'} left in play</p>
           ${you?.isParticipant ? '<p class="tiny">Tap ♥ to highlight a clue you like. Everyone sees the highlights live.</p>' : ''}
+          ${reactionBarHtml('Send a reaction while you wait')}
         </section>`
     }
   } else if (snap.phase === 'reveal') {
+    const vote = snap.vote || { eligible: 0, cast: 0, correct: 0, wrong: 0, canVote: false, myVote: null, voters: [] }
     body = `
       <section class="turn-card reveal-card">
         <div class="eyebrow">Round ${snap.round} · The word was</div>
         <div class="answer-word">${esc(snap.word)}</div>
         <div class="guess-line">${you?.isActive ? 'You' : esc(activeName)} guessed <b>“${esc(snap.guessText || '')}”</b></div>
         ${you?.isActive ? `
-          <p class="lead">Did you get it right?</p>
+          <p class="lead">Your guess is in. The other players are voting on it — majority wins.</p>
+          <p class="waiting-note"><span class="pulse-dot"></span>Waiting for their votes…</p>` : vote.canVote ? `
+          <p class="lead">Was ${esc(activeName)}'s guess right? Vote below — majority wins.</p>
           <div class="verdict-row">
-            <button class="btn success big" data-action="verdict" data-value="1">Correct! ✓</button>
-            <button class="btn danger big" data-action="verdict" data-value="0">Wrong ✗</button>
-          </div>` : `<p class="waiting-note"><span class="pulse-dot"></span>Did they get it? The table is calling it…</p>`}
+            <button class="btn success big" data-action="vote" data-value="1" aria-pressed="${vote.myVote === true}">Correct ✓</button>
+            <button class="btn danger big" data-action="vote" data-value="0" aria-pressed="${vote.myVote === false}">Wrong ✗</button>
+          </div>
+          ${vote.myVote !== null ? `<p class="vote-mine">You voted <b>${vote.myVote ? 'Correct ✓' : 'Wrong ✗'}</b>. Tap the other button to change it.</p>` : ''}` : `
+          <p class="waiting-note"><span class="pulse-dot"></span>${you?.isParticipant ? 'Waiting for the other players to vote…' : 'You joined mid-turn. The other players are voting on this guess.'}</p>`}
+        ${voteTallyHtml(vote)}
+        <p class="tiny">Majority wins. The host can override the vote.</p>
         <p class="tiny">${snap.isFinalTurn
           ? 'Final turn: if this guess is wrong, one card you already got is removed.'
           : 'A wrong guess also returns the next card in the deck to the box.'}</p>
@@ -2390,6 +2619,7 @@ function handleAction(action, value, dir = null) {
   if (action === 'leave') { leaveRoom(); return }
   if (action === 'show-qr') { showQrFull(); return }
   if (action === 'scan-qr') { openScanner(); return }
+  if (action === 'react') { sendReaction(value); return }
 
   if (session.role === 'host') {
     if (action === 'start-game') startGame()
@@ -2397,6 +2627,7 @@ function handleAction(action, value, dir = null) {
     else if (action === 'host-like-clue') toggleClueLikeLocal(value)
     else if (action === 'host-compare-done') closeCompare()
     else if (action === 'host-verdict') applyVerdict(value === '1')
+    else if (action === 'host-vote') hostVoteLocal(value === '1')
     else if (action === 'host-change-verdict') changeLastVerdict(value)
     else if (action === 'host-skip-turn') hostSkipTurn()
     else if (action === 'next-turn') nextTurn()
@@ -2411,7 +2642,7 @@ function handleAction(action, value, dir = null) {
     else if (action === 'skip-turn') {
       if (snap?.phase === 'guess' && snap.you?.isActive) finishTurn('skip')
     }
-    else if (action === 'verdict') applyVerdict(value === '1')
+    else if (action === 'vote') hostVoteLocal(value === '1')
     return
   }
 
@@ -2425,7 +2656,7 @@ function handleAction(action, value, dir = null) {
     case 'like-clue': session.net.sendIntent({ type: 'toggle-like', clueId: value }, snap.hostId); break
     case 'compare-done': session.net.sendIntent({ type: 'compare-done' }, snap.hostId); break
     case 'skip-turn': session.net.sendIntent({ type: 'skip' }, snap.hostId); break
-    case 'verdict': sendVerdict(value === '1'); break
+    case 'vote': sendVote(value === '1'); break
   }
 }
 
