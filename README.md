@@ -1,7 +1,7 @@
 # Two Tips
 
-Live site: <https://michaelelim.github.io/justone/>  
-GitHub: <https://github.com/michaelelim/justone>  
+Live site: <https://michaelelim.github.io/twotips/>  
+GitHub: <https://github.com/michaelelim/twotips>  
 Home-page card: <https://michaelelim.github.io/>
 
 Two Tips is a renamed phone party adaptation of the cooperative board game **Just One** (rules: <https://www.ultraboardgames.com/just-one/game-rules.php>).
