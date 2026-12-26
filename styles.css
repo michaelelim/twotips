@@ -262,6 +262,11 @@ input::placeholder { color: #97a29e; font-weight: 500; letter-spacing: normal; }
 
 /* --------------------------- top bar --------------------------- */
 
+.sound-toggle { white-space: nowrap; color: var(--ink-soft); }
+.sound-toggle span { margin-left: 2px; }
+.home-sound-row { display: flex; justify-content: center; margin-top: 14px; }
+.home-panel .sound-toggle { width: auto; margin: 0 auto; }
+
 .topbar {
   display: flex;
   align-items: center;
@@ -731,6 +736,20 @@ button.clue-token:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(
 .number-btn:hover { filter: brightness(0.97); }
 .number-btn:active { transform: translateY(4px); box-shadow: 0 0 0 var(--line); }
 
+.round-intro-card { text-align: center; align-items: center; }
+.round-intro-num {
+  display: inline-flex; align-items: baseline; justify-content: center; gap: 6px;
+  margin: 4px auto 6px;
+  font-family: var(--serif); font-weight: 900; line-height: 0.95;
+  color: var(--teal);
+}
+.round-intro-num .round-now { font-size: clamp(3.4rem, 14vw, 5.6rem); }
+.round-intro-num .round-of { font-size: clamp(1.3rem, 5vw, 2rem); color: var(--ink-soft); }
+.round-intro-card h1 { margin-bottom: 0.25em; }
+.round-intro-card .lead { max-width: 34ch; margin-left: auto; margin-right: auto; }
+.round-intro-card .btn { margin-top: 4px; }
+.round-intro-timer { margin: 2px auto 0; }
+
 .word-strip { display: flex; flex-direction: column; gap: 7px; margin: 12px 0 16px; }
 .word-cell {
   display: flex; align-items: center; gap: 10px;
@@ -933,6 +952,7 @@ body.scan-open { overflow: hidden; }
   .home h1 { font-size: clamp(3.1rem, 17vw, 4.6rem); }
   .logo-card { width: 36px; height: 46px; font-size: 1.3rem; }
   .topbar { gap: 8px; padding-top: 12px; }
+  .sound-toggle span { display: none; }
   .brand-mini > span:last-child { display: none; }
   .top-chips { gap: 5px; }
   .chip { padding: 5px 9px; font-size: 0.72rem; }

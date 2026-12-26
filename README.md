@@ -15,6 +15,7 @@ Built with the phone-join technique from `phone-join-tech-for-new-game.md`: a st
 - **Host a room** on a laptop, TV or tablet. The host plays too: put your name at the table in the lobby. The lobby shows a QR code and room code; tap the QR to show it full screen, with a live count of players joined. Players in the phone lobby can also tap the Room badge at the top of their screen to show that same full-screen QR code and invite the next person.
 - **Join** from a phone with the QR code or room code and a display name. The host counts as one player, so you need **3 to 10 players total**: the host plus at least 2 phones. Admin controls (start, skip an offline player, move on, call a guess, play again) stay on the host screen.
 - **Host playing** — when the host is the guesser, the card words stay hidden on the big screen. When the host is a clue writer, the random mystery word and clue boxes appear on the host screen, and the clue writer on a phone still writes on their own phone.
+- **Round intro** — each round opens with a short intro showing **Round X of 13** and **who is the guesser** on the host screen and every phone. Clue time starts automatically after 4 seconds, or the host can tap **Start clue time** to move on immediately.
 - **Random mystery word** — each turn draws a random word from the card. There is no number picking: clue writers immediately see that mystery word (and not the other four card words), while the guesser never sees it until the reveal.
 - **Write two clues** — every other player secretly writes **two one-word clues** for the random mystery word, regardless of player count. With exactly 3 players the official game already uses this two-clue rule; here it applies to every table size.
 - **Clue rules** — one word only; digits, acronyms, onomatopoeia and symbols count as words. The mystery word, close variants of it, and words from the same family are rejected. Identical clues and same-family clues cancel each other out.
@@ -28,7 +29,7 @@ Built with the phone-join technique from `phone-join-tech-for-new-game.md`: a st
 
 ### App pacing timers
 
-The physical game has no timer for writing clues or guessing. To keep a party moving, the app adds: 90 seconds for clues, 10 seconds to check/review clues, 90 seconds for the guess, and 5.5 seconds between turns before the next turn starts on its own. The host screen has buttons to move on sooner.
+The physical game has no timer for writing clues or guessing. To keep a party moving, the app adds: a 4-second round intro, 90 seconds for clues, 10 seconds to check/review clues, 90 seconds for the guess, and 5.5 seconds between turns before the next round intro starts on its own. The host screen has buttons to move on sooner.
 
 ## Tech
 

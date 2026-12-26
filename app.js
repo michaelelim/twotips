@@ -11,6 +11,7 @@ import {
   compareClues, toggleClueCancelled, survivingClues, clueKey
 } from './rules.js?v=2'
 import { genCode, genId, openRoom, roomUrl, parseJoinPayload, clampBroker } from './net.js?v=1'
+import audio from './audio.js?v=1'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -20,6 +21,7 @@ const HEARTBEAT_MS = 800
 const DISCONNECT_MS = 15000
 const STALE_MS = 60000
 const ACTIVE_AWAY_MS = 22000
+const ROUND_INTRO_MS = 4000
 const MIN_REACTION_GAP = 550
 const REACTIONS = [
   { emoji: '❤️', label: 'love' },
@@ -48,6 +50,18 @@ let session = null
 let hostTimer = null
 let toastTimer = null
 let lastRenderKey = ''
+
+/* audio state owned by the host screen */
+let audioPhase = null
+let audioRound = null
+const audioTimer = { key: null, lastSec: null }
+
+const NO_UI_TAP = new Set([
+  'toggle-sound', 'react', 'edit-clues', 'toggle-clue', 'like-clue',
+  'host-toggle-clue', 'host-like-clue', 'host-verdict', 'host-vote',
+  'host-change-verdict', 'skip-turn', 'host-skip-turn', 'start-game',
+  'next-turn', 'compare-done', 'host-compare-done', 'play-again'
+])
 
 const ui = {
   clues: ['', ''],
@@ -83,10 +97,67 @@ function forceRender() {
   render()
 }
 
+function hostCue(name) {
+  audio.playSfx(name)
+  if (session?.net) {
+    try { session.net.sendEvent({ kind: 'audio', cue: name }) } catch (e) {}
+  }
+}
+
+function syncHostAudio() {
+  if (!session || session.role !== 'host' || !session.state) return
+  const s = session.state
+  if (audioPhase === s.phase && audioRound === s.round) return
+  const prevPhase = audioPhase
+  audioPhase = s.phase
+  audioRound = s.round
+  if (s.phase === 'lobby') {
+    audio.playMusic('music_lobby', { fade: 0.25, loop: true })
+  } else if (s.phase === 'intro') {
+    hostCue('turnStart')
+    audio.playMusic('music_clue', { fade: 0.3, loop: true })
+  } else if (s.phase === 'clue') {
+    if (prevPhase !== 'intro') hostCue('turnStart')
+    audio.playMusic('music_clue', { fade: 0.3, loop: true })
+  } else if (s.phase === 'compare') {
+    hostCue('cluesReveal')
+    audio.playMusic('music_guess', { fade: 0.3, loop: true })
+  } else if (s.phase === 'guess' || s.phase === 'reveal') {
+    audio.playMusic('music_guess', { fade: 0.3, loop: true })
+  } else if (s.phase === 'turn_end') {
+    if (s.result) hostCue(s.result.outcome === 'success' ? 'cardKept' : 'cardReturned')
+  } else if (s.phase === 'game_end') {
+    const celebrated = (s.solved?.length || 0) >= 7
+    audio.playJingle(celebrated ? 'jingle_victory' : 'jingle_end', { fadeOut: 0.4 })
+  }
+}
+
+function tickTimerAudio(s, now) {
+  if (!s || (s.phase !== 'clue' && s.phase !== 'guess') || !s.phaseDeadline) {
+    audioTimer.key = null
+    audioTimer.lastSec = null
+    return
+  }
+  const remaining = s.phaseDeadline - now
+  const key = s.phase + ':' + s.round + ':' + s.phaseDeadline
+  if (audioTimer.key !== key) {
+    audioTimer.key = key
+    audioTimer.lastSec = Math.ceil(Math.max(0, remaining) / 1000)
+    return
+  }
+  if (remaining <= 0) return
+  const sec = Math.ceil(remaining / 1000)
+  if (sec !== audioTimer.lastSec) {
+    audioTimer.lastSec = sec
+    if (sec >= 1 && sec <= 10) hostCue(sec <= 3 ? 'timerUrgent' : 'timerTick')
+  }
+}
+
 let reactionLayer = null
 
 function showReaction(emoji, name = '') {
   if (!REACTIONS.some(r => r.emoji === emoji) || !document.body) return
+  audio.playSfx('reactionPop')
   if (!reactionLayer || !reactionLayer.isConnected) {
     reactionLayer = document.createElement('div')
     reactionLayer.id = 'reaction-layer'
@@ -266,6 +337,7 @@ function renderHome() {
             <button class="btn host-btn big" data-action="create-room">Host a room</button>
             <p class="hint">You play on the host screen too, with admin controls to start turns, skip and call guesses. Keep its tab open and awake: closing or reloading it ends the session.</p>
           </div>
+          <div class="home-sound-row">${soundToggleHtml()}</div>
         </section>
       </div>
     </div>`
@@ -642,7 +714,7 @@ function snapshotFor(viewerId) {
     }))
   }
 
-  const totalMs = phase === 'clue' ? CLUE_MS : phase === 'compare' ? COMPARE_MS : phase === 'guess' ? GUESS_MS : phase === 'turn_end' ? TURN_END_MS : 0
+  const totalMs = phase === 'intro' ? ROUND_INTRO_MS : phase === 'clue' ? CLUE_MS : phase === 'compare' ? COMPARE_MS : phase === 'guess' ? GUESS_MS : phase === 'turn_end' ? TURN_END_MS : 0
   const remaining = s.phaseDeadline ? Math.max(0, s.phaseDeadline - now) : 0
 
   let vote = null
@@ -745,6 +817,7 @@ function broadcast(force = false) {
   }
   // The host is a player too, so its own view is a private viewer snapshot.
   session.snap = snapshotFor(session.selfId)
+  syncHostAudio()
   render()
 }
 
@@ -856,10 +929,21 @@ function beginTurn() {
   s.participants = rot.filter(id => s.players[id]?.connected)
   if (!s.participants.includes(nextId)) s.participants.unshift(nextId)
   s.slotsPerWriter = cluesPerWriter(s.participants.length)
-  // No number picking: draw one of the five card words at random and start clue time right away.
+  // No number picking: draw one of the five card words at random, then show a short round intro.
   s.number = 1 + Math.floor(Math.random() * (s.card.words.length || 5))
+  s.phase = 'intro'
+  s.phaseDeadline = Date.now() + ROUND_INTRO_MS
+  s.version += 1
+  resetRoundUi()
+  broadcast(true)
+}
+
+function startCluePhase() {
+  const s = session.state
+  if (s.phase !== 'intro') return
   s.phase = 'clue'
   s.phaseDeadline = Date.now() + CLUE_MS
+  s.activeAwaySince = null
   s.version += 1
   resetRoundUi()
   broadcast(true)
@@ -932,7 +1016,8 @@ function closeCompare() {
 
 function finishTurn(outcome) {
   const s = session.state
-  if (!['clue', 'compare', 'guess', 'reveal'].includes(s.phase)) return
+  const fromPhase = s.phase
+  if (!['intro', 'clue', 'compare', 'guess', 'reveal'].includes(fromPhase)) return
   const word = currentWord(s)
   const activeName = authorName(s, s.activeId)
   const guessText = (outcome === 'success' || outcome === 'wrong') && s.guess ? s.guess.text : null
@@ -979,6 +1064,9 @@ function finishTurn(outcome) {
   s.phaseDeadline = Date.now() + TURN_END_MS
   s.activeAwaySince = null
   s.version += 1
+  if (fromPhase === 'reveal' && (outcome === 'success' || outcome === 'wrong')) {
+    hostCue(outcome === 'success' ? 'verdictCorrect' : 'verdictWrong')
+  }
   broadcast(true)
 }
 
@@ -1105,11 +1193,14 @@ function changeLastVerdict(newOutcome) {
   }
   s.version += 1
   broadcast(true)
+  hostCue(newOutcome === 'success' ? 'verdictCorrect' : 'verdictWrong')
+  hostCue(newOutcome === 'success' ? 'cardKept' : 'cardReturned')
 }
 
 function hostSkipTurn() {
   const s = session.state
-  if (!['clue', 'compare', 'guess'].includes(s.phase)) return
+  if (!['intro', 'clue', 'compare', 'guess'].includes(s.phase)) return
+  if (s.phase === 'guess') hostCue('guessSubmit')
   finishTurn('skip')
 }
 
@@ -1118,9 +1209,13 @@ function toggleClueLocal(clueId) {
   if (s.phase !== 'compare') return
   const i = s.clues.findIndex(c => c.id === clueId)
   if (i < 0) return
+  const wasCancelled = !!s.clues[i].cancelled
   s.clues[i] = toggleClueCancelled(s.clues[i])
   s.version += 1
   broadcast(true)
+  if (!!s.clues[i].cancelled !== wasCancelled) {
+    hostCue(s.clues[i].cancelled ? 'clueCancel' : 'clueRestore')
+  }
 }
 
 function hostToggleClueLike(playerId, clueId) {
@@ -1135,6 +1230,7 @@ function hostToggleClueLike(playerId, clueId) {
   else clue.likedBy.push(playerId)
   s.version += 1
   broadcast(true)
+  if (i < 0) hostCue('clueLike')
   return { ok: true }
 }
 
@@ -1174,6 +1270,7 @@ function hostSubmitClues(playerId, rawClues) {
   })
   s.version += 1
   broadcast(true)
+  hostCue('clueLocked')
   if (allWritersLocked(s)) closeClue()
   return { ok: true }
 }
@@ -1189,6 +1286,7 @@ function hostSubmitGuess(playerId, rawText) {
   s.phaseDeadline = 0
   s.version += 1
   broadcast(true)
+  hostCue('guessSubmit')
   return { ok: true }
 }
 
@@ -1214,10 +1312,13 @@ function hostTick() {
   const s = session.state
   const now = Date.now()
 
-  if (s.phase === 'clue' && s.phaseDeadline && now >= s.phaseDeadline) closeClue()
+  if (s.phase === 'intro' && s.phaseDeadline && now >= s.phaseDeadline) startCluePhase()
+  else if (s.phase === 'clue' && s.phaseDeadline && now >= s.phaseDeadline) { hostCue('timeUp'); closeClue() }
   else if (s.phase === 'compare' && s.phaseDeadline && now >= s.phaseDeadline) closeCompare()
-  else if (s.phase === 'guess' && s.phaseDeadline && now >= s.phaseDeadline) finishTurn('skip')
+  else if (s.phase === 'guess' && s.phaseDeadline && now >= s.phaseDeadline) { hostCue('timeUp'); finishTurn('skip') }
   else if (s.phase === 'turn_end' && s.phaseDeadline && now >= s.phaseDeadline) beginTurn()
+
+  tickTimerAudio(s, now)
 
   let changed = false
   const removedIds = []
@@ -1242,7 +1343,7 @@ function hostTick() {
   }
 
   const activeRemoved = s.activeId && removedIds.includes(s.activeId)
-  if (activeRemoved && ['clue', 'compare', 'guess'].includes(s.phase)) {
+  if (activeRemoved && ['intro', 'clue', 'compare', 'guess'].includes(s.phase)) {
     finishTurn('skip')
   } else {
     if (changed && s.phase === 'clue' && allWritersLocked(s)) {
@@ -1256,7 +1357,7 @@ function hostTick() {
       s.version += 1
       broadcast(true)
     }
-    if (['clue', 'compare', 'guess'].includes(s.phase) && s.activeId) {
+    if (['intro', 'clue', 'compare', 'guess'].includes(s.phase) && s.activeId) {
       if (!s.players[s.activeId]?.connected) {
         if (!s.activeAwaySince) s.activeAwaySince = now
         else if (now - s.activeAwaySince > ACTIVE_AWAY_MS) {
@@ -1306,6 +1407,7 @@ function hostIntent(rawPeerId, msg) {
     net.sendSnap(snapshotFor(peerId), peerId)
     lastRenderKey = ''
     broadcast(true)
+    if (!wasConnected) hostCue('playerJoin')
     if (s.phase === 'clue' && allWritersLocked(s)) closeClue()
     return
   }
@@ -1319,6 +1421,7 @@ function hostIntent(rawPeerId, msg) {
       player.connected = true
       s.version += 1
       broadcast(true)
+      hostCue('playerJoin')
       if (s.phase === 'clue' && allWritersLocked(s)) closeClue()
     }
     return
@@ -1329,7 +1432,7 @@ function hostIntent(rawPeerId, msg) {
     delete s.players[peerId]
     s.order = s.order.filter(x => x !== peerId)
     const wasActive = s.activeId === peerId
-    if (wasActive && ['clue', 'compare', 'guess'].includes(s.phase)) {
+    if (wasActive && ['intro', 'clue', 'compare', 'guess'].includes(s.phase)) {
       finishTurn('skip')
       return
     }
@@ -1356,6 +1459,7 @@ function hostIntent(rawPeerId, msg) {
     s.clues[i] = toggleClueCancelled(clue)
     s.version += 1
     broadcast(true)
+    hostCue(s.clues[i].cancelled ? 'clueCancel' : 'clueRestore')
   } else if (msg.type === 'toggle-like') {
     hostToggleClueLike(peerId, msg.clueId)
   } else if (msg.type === 'compare-done') {
@@ -1366,6 +1470,7 @@ function hostIntent(rawPeerId, msg) {
     if (!res.ok) net.sendEvent({ kind: 'notice', message: res.error }, peerId)
   } else if (msg.type === 'skip') {
     if (s.phase !== 'guess' || peerId !== s.activeId) return
+    hostCue('guessSubmit')
     finishTurn('skip')
   } else if (msg.type === 'vote') {
     const res = hostRecordVote(peerId, !!msg.correct)
@@ -1452,6 +1557,8 @@ function joinRoomAsPlayer(prefill = {}) {
       }
     } else if (evt.kind === 'reaction') {
       showReaction(evt.emoji, evt.name)
+    } else if (evt.kind === 'audio') {
+      if (typeof evt.cue === 'string') audio.playSfx(evt.cue)
     }
   })
   net.onIntent(() => {})
@@ -1493,7 +1600,7 @@ function applySnapshot(snap) {
   const changedTurn = !prev || prev.round !== snap.round || prev.phase !== snap.phase || prev.activeId !== snap.activeId
   if (changedTurn) {
     // New turn or new phase: clear drafts for the phase we are entering.
-    if (snap.phase === 'clue') { ui.clues = ['', '']; ui.editingClues = false }
+    if (snap.phase === 'intro' || snap.phase === 'clue') { ui.clues = ['', '']; ui.guessDraft = ''; ui.editingClues = false }
     if (snap.phase === 'guess') { ui.guessDraft = '' }
     if (snap.phase === 'lobby' || snap.phase === 'game_end') {
       ui.clues = ['', '']; ui.guessDraft = ''; ui.editingClues = false
@@ -1577,6 +1684,7 @@ function submitCluesFromForm() {
 function editClues() {
   const you = currentYou()
   if (!you) return
+  audio.playSfx('clueEdit')
   ui.clues = ['', '']
   for (const c of (you.myClues || [])) ui.clues[c.slot] = c.text
   ui.editingClues = true
@@ -1628,6 +1736,13 @@ function leaveRoom() {
     }
   } catch (e) {}
   if (hostTimer) { clearInterval(hostTimer); hostTimer = null }
+  if (old.role === 'host') {
+    audio.stopMusic(0.2)
+    audioPhase = null
+    audioRound = null
+    audioTimer.key = null
+    audioTimer.lastSec = null
+  }
   if (old.retry) clearInterval(old.retry)
   if (old.watch) clearInterval(old.watch)
   if (old.ping) clearInterval(old.ping)
@@ -1645,6 +1760,11 @@ function leaveRoom() {
 /* shared render helpers                                               */
 /* ------------------------------------------------------------------ */
 
+function soundToggleHtml(extraClass = '') {
+  const off = audio.isMuted()
+  return `<button class="btn ghost tiny sound-toggle ${extraClass}" type="button" data-action="toggle-sound" aria-pressed="${off ? 'false' : 'true'}" aria-label="${off ? 'Turn sound on' : 'Turn sound off'}" title="${off ? 'Sound is off' : 'Sound is on'}">${off ? '🔇' : '🔊'}<span>${off ? 'Sound off' : 'Sound on'}</span></button>`
+}
+
 function brandMini() {
   return `<div class="brand-mini"><span class="brand-cards" aria-hidden="true"><i></i><i></i></span><span>Two Tips</span></div>`
 }
@@ -1661,6 +1781,7 @@ function topbar(snap) {
           ? `<span class="chip soft">Deck ${snap.cardsLeft}</span><span class="chip score-chip">Score ${snap.score}</span>`
           : `<button class="chip code-chip chip-btn" data-action="show-qr" aria-label="Show room QR code" title="Show room QR code">Room ${esc(snap.code)}<span class="chip-qr" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor"><rect x="1" y="1" width="4" height="4"/><rect x="2.2" y="2.2" width="1.6" height="1.6" fill="var(--teal)"/><rect x="7" y="1" width="4" height="4"/><rect x="8.2" y="2.2" width="1.6" height="1.6" fill="var(--teal)"/><rect x="1" y="7" width="4" height="4"/><rect x="2.2" y="8.2" width="1.6" height="1.6" fill="var(--teal)"/><rect x="6.3" y="6.3" width="1.5" height="1.5"/><rect x="8.6" y="6.3" width="2.4" height="1.5"/><rect x="6.3" y="8.6" width="1.5" height="2.4"/><rect x="8.8" y="8.8" width="2.2" height="2.2"/></svg></span></button>`}
       </div>
+      ${soundToggleHtml()}
       <button class="btn ghost tiny" data-action="leave">Leave</button>
     </header>`
 }
@@ -1905,7 +2026,25 @@ function renderHostGame(snap) {
   const hostName = snap.players.find(p => p.id === session.selfId)?.name || 'You'
   let body = ''
 
-  if (snap.phase === 'clue') {
+  if (snap.phase === 'intro') {
+    const readyText = hostActive
+      ? 'Eyes off the other phones. Everyone else is about to write two clues for a random mystery word.'
+      : `Get ready to write two clues for a random mystery word. ${esc(activeName)} will be guessing.`
+    body = `
+      <section class="host-phase-card round-intro-card ${hostActive ? 'is-guesser' : ''}">
+        <div class="eyebrow">Round ${snap.round} of ${snap.totalCards}</div>
+        <div class="round-intro-num" aria-label="Round ${snap.round} of ${snap.totalCards}"><span class="round-now">${snap.round}</span><span class="round-of">/ ${snap.totalCards}</span></div>
+        ${hostActive
+          ? `<h1>You're the guesser!</h1>`
+          : `<h1><span class="name-pill">${esc(activeName)}</span> is the guesser</h1>`}
+        <p class="lead">${readyText}</p>
+        ${timerHtml('round-intro-timer')}
+        <button class="btn primary big" data-action="start-clues">Start clue time →</button>
+        <p class="tiny">Clue time starts automatically in a moment.</p>
+        ${!snap.activeConnected ? '<button class="btn ghost small" data-action="host-skip-turn">Skip turn (guesser offline)</button>' : ''}
+        ${hostActive ? reactionBarHtml('Send a reaction while you wait') : ''}
+      </section>`
+  } else if (snap.phase === 'clue') {
     if (hostActive) {
       body = `
         ${hostPhaseHead(`Round ${snap.round} · Writing clues`, `Eyes off the other phones, ${esc(hostName)}!`, 'You have a random mystery word. Everyone else is writing two one-word clues on their screens.')}
@@ -2252,7 +2391,40 @@ function renderPlayerGame(snap, you) {
   const activeName = snap.activeName || 'The guesser'
   let body = ''
 
-  if (snap.phase === 'clue') {
+  if (snap.phase === 'intro') {
+    const roundHead = `
+      <div class="eyebrow">Round ${snap.round} of ${snap.totalCards}</div>
+      <div class="round-intro-num" aria-label="Round ${snap.round} of ${snap.totalCards}"><span class="round-now">${snap.round}</span><span class="round-of">/ ${snap.totalCards}</span></div>`
+    if (you?.isActive) {
+      body = `
+        <section class="turn-card round-intro-card is-guesser">
+          ${roundHead}
+          <h1>You're the guesser!</h1>
+          <p class="lead">Eyes off the other phones. Everyone else is about to write two clues for a random mystery word.</p>
+          ${timerHtml('round-intro-timer')}
+          <p class="waiting-note"><span class="pulse-dot"></span>Clue time starts in a moment…</p>
+          ${reactionBarHtml('Send a reaction while you wait')}
+        </section>`
+    } else if (you?.isWriter) {
+      body = `
+        <section class="turn-card round-intro-card">
+          ${roundHead}
+          <h1>${esc(activeName)} is the guesser</h1>
+          <p class="lead">Get ready to write two clues for a random mystery word.</p>
+          ${timerHtml('round-intro-timer')}
+          <p class="waiting-note"><span class="pulse-dot"></span>Your mystery word appears when clue time starts…</p>
+        </section>`
+    } else {
+      body = `
+        <section class="turn-card waiting-card round-intro-card">
+          ${roundHead}
+          <h1>${esc(activeName)} is the guesser</h1>
+          <p class="lead">Watch this round and you'll play from the next one.</p>
+          ${timerHtml('round-intro-timer')}
+        </section>
+        ${reactionBarHtml('Send a reaction while you wait')}`
+    }
+  } else if (snap.phase === 'clue') {
     if (you?.isActive) {
       body = `
         <section class="turn-card waiting-card eyes-card">
@@ -2504,6 +2676,13 @@ function updateTimers() {
 /* ------------------------------------------------------------------ */
 
 function handleAction(action, value, dir = null) {
+  if (action === 'toggle-sound') {
+    audio.unlock({ withMusic: session?.role === 'host' })
+    const nowMuted = audio.toggleMuted()
+    forceRender()
+    if (!nowMuted) audio.playSfx('uiTap')
+    return
+  }
   if (!session) {
     if (action === 'join-room') joinRoomAsPlayer()
     else if (action === 'create-room') createRoom()
@@ -2518,6 +2697,7 @@ function handleAction(action, value, dir = null) {
 
   if (session.role === 'host') {
     if (action === 'start-game') startGame()
+    else if (action === 'start-clues') startCluePhase()
     else if (action === 'host-toggle-clue') toggleClueLocal(value)
     else if (action === 'host-like-clue') toggleClueLikeLocal(value)
     else if (action === 'host-compare-done') closeCompare()
@@ -2533,7 +2713,7 @@ function handleAction(action, value, dir = null) {
     else if (action === 'toggle-clue') toggleClueLocal(value)
     else if (action === 'compare-done') closeCompare()
     else if (action === 'skip-turn') {
-      if (snap?.phase === 'guess' && snap.you?.isActive) finishTurn('skip')
+      if (snap?.phase === 'guess' && snap.you?.isActive) hostSkipTurn()
     }
     else if (action === 'vote') hostVoteLocal(value === '1')
     return
@@ -2554,7 +2734,11 @@ function handleAction(action, value, dir = null) {
 app.addEventListener('click', e => {
   const target = e.target.closest('[data-action]')
   if (!target || !app.contains(target) || target.disabled) return
-  handleAction(target.dataset.action, target.dataset.value, target.dataset.dir || null)
+  const action = target.dataset.action
+  if (action === 'create-room') audio.unlock({ withMusic: true })
+  else if (action === 'join-room' || action === 'scan-qr') audio.unlock({ withMusic: false })
+  if (!NO_UI_TAP.has(action)) audio.playSfx('uiTap')
+  handleAction(action, target.dataset.value, target.dataset.dir || null)
 })
 
 app.addEventListener('submit', e => {
@@ -2628,8 +2812,14 @@ renderHome()
 
 setInterval(() => { updateTimers() }, 200)
 
-// Small local debugging hook: reads the current session for automated checks.
+// Unlock audio on the first user gesture on this device, and never before one.
+for (const evt of ['pointerdown', 'touchstart', 'keydown']) {
+  window.addEventListener(evt, () => { audio.unlock({ withMusic: session?.role === 'host' }) }, { capture: true, passive: true, once: true })
+}
+
+// Small local debugging hooks: read session and audio state for automated checks.
 window.__justOne = { getSession: () => session }
+window.__twotipsAudio = audio
 
 try {
   const params = new URLSearchParams(location.search)
