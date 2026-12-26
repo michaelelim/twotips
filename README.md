@@ -12,10 +12,10 @@ Built with the phone-join technique from `phone-join-tech-for-new-game.md`: a st
 
 ## How to play
 
-- **Host a room** on a laptop, TV or tablet. The host plays too: put your name at the table in the lobby. The lobby shows a QR code and room code; tap the QR to show it full screen.
+- **Host a room** on a laptop, TV or tablet. The host plays too: put your name at the table in the lobby. The lobby shows a QR code and room code; tap the QR to show it full screen, with a live count of players joined.
 - **Join** from a phone with the QR code or room code and a display name. The host counts as one player, so you need **3 to 10 players total**: the host plus at least 2 phones. Admin controls (start, skip an offline player, move on, call a guess, play again) stay on the host screen.
-- **Host playing** — when the host is the guesser, the card words stay hidden on the big screen. When the host is a clue writer, the card and clue boxes appear on the host screen, and the clue writer on a phone still writes on their own phone.
-- **Pick a number** — the guesser picks 1 to 5 without seeing the card. That number selects the secret word the others must clue.
+- **Host playing** — when the host is the guesser, the card words stay hidden on the big screen. When the host is a clue writer, the chosen mystery word and clue boxes appear on the host screen, and the clue writer on a phone still writes on their own phone.
+- **Pick a number** — the guesser picks 1 to 5 without seeing the card. That number selects the secret word the others must clue; clue writers only see that chosen word, not the other four card words.
 - **Write a clue** — every other player secretly writes a single word for the chosen word. With exactly **3 players**, each clue writer gives **2 clues** (the official 3-player variant). With 4 or more, each gives 1.
 - **Clue rules** — one word only; digits, acronyms, onomatopoeia and symbols count as words. The mystery word, close variants of it, and words from the same family are rejected. Identical clues and same-family clues cancel each other out.
 - **Compare clues** — the guesser closes their eyes. Every submitted clue appears on the other phones and the host screen; identical clues and simple word-family matches (plurals, -ing/-ed forms) are cancelled automatically. The table can tap any clue to cancel or restore it for judgment calls like Prince/Princess. Players can also tap the heart button on a clue to like it: liked clues are highlighted in yellow and show a like count on every screen, including the guesser's, and tapping again removes the like. Clues keep their submitted order. If every clue is cancelled, the card is returned to the box with no guess.

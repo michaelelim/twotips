@@ -2041,15 +2041,15 @@ function renderPlayerLobby(snap) {
 }
 
 function wordStripHtml(snap) {
-  const words = snap.words || []
-  return `<div class="word-strip" aria-label="Card words">${words.map((w, i) => {
-    const chosen = i === snap.number - 1
-    return `<div class="word-cell ${chosen ? 'chosen' : ''}">
-      <span class="word-num">${i + 1}</span>
-      <span class="word-text">${esc(w)}</span>
-      ${chosen ? '<span class="mystery-tag">mystery word</span>' : ''}
-    </div>`
-  }).join('')}</div>`
+  const word = snap.words?.[snap.number - 1]
+  if (!word) return ''
+  return `<div class="word-strip" aria-label="Your mystery word">
+    <div class="word-cell chosen">
+      <span class="word-num">${snap.number}</span>
+      <span class="word-text">${esc(word)}</span>
+      <span class="mystery-tag">mystery word</span>
+    </div>
+  </div>`
 }
 
 function clueWriterInnerHtml(snap, you) {
